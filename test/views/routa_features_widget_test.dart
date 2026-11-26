@@ -1,0 +1,778 @@
+import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/l10n/l10n.dart';
+import 'package:fl_clash/manager/manager.dart';
+import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/state.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/dashboard/widgets/live_status.dart';
+import 'package:fl_clash/views/listeners/proxy_picker_sheet.dart';
+import 'package:fl_clash/views/process_routing/service_status_banner.dart';
+import 'package:fl_clash/views/views.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockCoreHandler extends Mock implements CoreHandlerInterface {}
+
+class _FakeBridge implements ProcRouteBridge {
+  int syncCalls = 0;
+  ProcSyncSnapshot? nextSnapshot;
+
+  @override
+  Future<void> cleanupFilters() async {}
+
+  @override
+  Future<List<AiAppDetectResult>> detectAiApps(
+    List<AiAppCatalogEntry> catalog,
+  ) async => [
+    for (final app in catalog)
+      AiAppDetectResult(
+        id: app.id,
+        installed: app.id == 'chatgpt' || app.id == 'antigravity',
+        running: app.id == 'antigravity',
+        targetKind: app.id == 'antigravity' ? 'exe' : null,
+        targetValue: app.id == 'antigravity'
+            ? r'C:\Apps\Antigravity.exe'
+            : null,
+      ),
+  ];
+
+  @override
+  Future<bool> goodbye() async => true;
+
+  @override
+  Future<String> launchAiApp({
+    required List<String> processes,
+    required String targetKind,
+    required String targetValue,
+  }) async => 'launched';
+
+  @override
+  Future<List<RunningProcess>> listProcesses() async => const [
+    RunningProcess(
+      pid: 1001,
+      name: 'Antigravity.exe',
+      exePath: r'C:\Apps\Antigravity.exe',
+    ),
+    RunningProcess(
+      pid: 1002,
+      name: 'Cursor.exe',
+      exePath: r'C:\Apps\Cursor.exe',
+    ),
+  ];
+
+  @override
+  Future<List<StorePackageEvent>> pollStoreEvents() async => const [];
+
+  @override
+  Future<void> serviceCommand(String action) async {}
+
+  @override
+  Future<ProcSyncSnapshot> sync({
+    required Map<String, dynamic> desired,
+    required bool retry,
+    required bool fetchFlows,
+  }) async {
+    syncCalls++;
+    return nextSnapshot ??
+        const ProcSyncSnapshot(
+          component: 'running',
+          confirmed: true,
+          flows: [
+            ProcFlow(
+              pid: 1001,
+              ruleId: 'rule_1',
+              exePath: r'C:\Apps\Antigravity.exe',
+              host: '142.250.1.1',
+              port: 443,
+              sent: 4096,
+              received: 16384,
+            ),
+          ],
+        );
+  }
+}
+
+Widget _buildApp({
+  required ProviderContainer container,
+  required GlobalKey<NavigatorState> navKey,
+  required Widget home,
+}) {
+  return UncontrolledProviderScope(
+    container: container,
+    child: Consumer(
+      builder: (_, ref, _) => PrismApp(
+        debugShowCheckedModeBanner: false,
+        navigatorKey: navKey,
+        localizationsDelegates: const [
+          appLocalizationsDelegate,
+          AppUiLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        builder: (_, child) => ThemeManager(child: child!),
+        locale: const Locale('zh'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        themeMode: ThemeMode.light,
+        theme: watchAppTheme(ref, Brightness.light),
+        darkTheme: watchAppTheme(ref, Brightness.dark),
+        home: home,
+      ),
+    ),
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() {
+    loadAppLocalizations(const Locale('zh'));
+  });
+
+  ProviderContainer makeContainer(
+    _FakeBridge bridge, {
+    List<ListenerStat> listenerStats = const [],
+  }) {
+    final mockCore = _MockCoreHandler();
+    when(
+      () => mockCore.getListenerStats(),
+    ).thenAnswer((_) async => listenerStats);
+    final container = ProviderContainer(
+      overrides: [
+        procRouteBridgeProvider.overrideWithValue(bridge),
+        coreHandlerProvider.overrideWithValue(CoreController.test(mockCore)),
+      ],
+    );
+    globalState.container = container;
+    container.listen(configProvider, (_, _) {});
+    container.listen(groupsProvider, (_, _) {});
+    container
+        .read(appSettingProvider.notifier)
+        .update((s) => s.copyWith(locale: 'zh'));
+    container.read(runTimeProvider.notifier).value = 1000;
+    container
+        .read(profilesProvider.notifier)
+        .put(Profile.normal(label: '雷霆').copyWith(id: 1));
+    container
+        .read(profilesProvider.notifier)
+        .put(Profile.normal(label: '星辰').copyWith(id: 2));
+    container.read(currentProfileIdProvider.notifier).value = 1;
+    container.read(groupsProvider.notifier).value = const [
+      Group(
+        name: 'Proxy',
+        type: GroupType.Selector,
+        now: 'SG 01',
+        hidden: false,
+        all: [
+          Proxy(name: 'SG 01', type: 'Trojan'),
+          Proxy(name: 'JP 01', type: 'VLESS'),
+        ],
+      ),
+      Group(
+        name: '[星辰] 自动选择',
+        type: GroupType.URLTest,
+        now: '[星辰] HK 01',
+        hidden: false,
+        all: [Proxy(name: '[星辰] HK 01', type: 'VMess')],
+      ),
+    ];
+    return container;
+  }
+
+  testWidgets('ListenersView renders multi-listeners and form/picker sheets', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final bridge = _FakeBridge();
+    final container = makeContainer(bridge);
+    addTearDown(container.dispose);
+
+    container.read(customListenersProvider.notifier).value = const [
+      CustomListener(
+        id: 'l2',
+        name: '节点二',
+        type: ProxyListenerType.socks,
+        port: 7882,
+        enabled: true,
+        targetMode: ListenerTargetMode.proxyWithBypass,
+        targetProxy: 'JP 01',
+      ),
+    ];
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      _buildApp(
+        container: container,
+        navKey: navKey,
+        home: const ListenersView(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Built-in Default Listener (7890) is always present alongside extra listeners.
+    expect(find.text('默认监听器'), findsOneWidget);
+    expect(find.text('127.0.0.1:7890 · Mixed'), findsOneWidget);
+    expect(find.text('节点二'), findsOneWidget);
+    expect(find.text('JP 01'), findsOneWidget);
+    expect(
+      find.text(currentAppLocalizations.listenerFollowRules),
+      findsWidgets,
+    );
+
+    // Header controls & metric columns must align pixel-for-pixel across cards
+    // (Default Mixed card without delete vs custom SOCKS card with delete).
+    final switches = find.byType(Switch);
+    expect(switches, findsNWidgets(2));
+    expect(
+      tester.getTopLeft(switches.at(0)).dx,
+      tester.getTopLeft(switches.at(1)).dx,
+    );
+    final editButtons = find.byTooltip(currentAppLocalizations.edit);
+    expect(editButtons, findsNWidgets(2));
+    expect(
+      tester.getTopLeft(editButtons.at(0)).dx,
+      tester.getTopLeft(editButtons.at(1)).dx,
+    );
+    final uploadLabels = find.text(currentAppLocalizations.listenerUploadSpeed);
+    expect(uploadLabels, findsNWidgets(2));
+    expect(
+      tester.getTopLeft(uploadLabels.at(0)).dx,
+      tester.getTopLeft(uploadLabels.at(1)).dx,
+    );
+
+    await tester.tap(find.byTooltip(currentAppLocalizations.listenerAdd));
+    await tester.pumpAndSettle();
+    expect(find.text('7881'), findsWidgets);
+    navKey.currentState?.pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('JP 01'));
+    await tester.pumpAndSettle();
+    // Routa-style centered modal shows profile filter pills & collapsible Proxy group / Proxies sections.
+    expect(find.text('全部分组'), findsOneWidget);
+    expect(find.text('雷霆'), findsWidgets);
+    expect(find.text('星辰'), findsWidgets);
+    expect(find.text('延迟排序'), findsOneWidget);
+    expect(find.text('测延迟'), findsOneWidget);
+    // Both Proxy group and Proxies start collapsed when a profile is expanded.
+    final picker = find.byType(ProxyPickerSheet);
+    expect(
+      find.descendant(of: picker, matching: find.text('SG 01')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: picker, matching: find.text('自动选择')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: picker, matching: find.text('HK 01')),
+      findsNothing,
+    );
+    // Tap 星辰 filter pill -> still shows collapsible Proxy group & Proxies headers.
+    await tester.tap(
+      find.descendant(of: picker, matching: find.text('星辰')).first,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: picker, matching: find.text('自动选择')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: picker, matching: find.text('HK 01')),
+      findsNothing,
+    );
+    // Expand Proxy group & Proxies inside 星辰.
+    await tester.tap(
+      find
+          .descendant(
+            of: picker,
+            matching: find.text(currentAppLocalizations.proxyGroup),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: picker, matching: find.text('自动选择')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find
+          .descendant(
+            of: picker,
+            matching: find.text(currentAppLocalizations.proxies),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: picker, matching: find.text('HK 01')),
+      findsOneWidget,
+    );
+    navKey.currentState?.pop();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'Seamless WindowHeaderLayout overlays content and LiveStatusButton hides healthy check',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+      container.read(proxiesStyleSettingProvider.notifier).value =
+          const ProxiesStyleProps(type: ProxiesType.list);
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+
+      final caption = ValueNotifier(const WindowCaptionState());
+      addTearDown(caption.dispose);
+      double? childTopPadding;
+      final navKey = GlobalKey<NavigatorState>();
+
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: WindowHeaderLayout(
+            height: 32,
+            overlay: true,
+            header: WindowHeaderBar(
+              height: 32,
+              seamless: true,
+              onDragStart: () {},
+              onDoubleTap: () {},
+              actions: WindowHeaderActions(
+                state: caption,
+                onPin: () {},
+                onMinimize: () {},
+                onMaximize: () {},
+                onClose: () {},
+              ),
+            ),
+            child: Builder(
+              builder: (context) {
+                childTopPadding = MediaQuery.paddingOf(context).top;
+                return const Center(
+                  key: Key('seamless-body'),
+                  child: LiveStatusButton(separateCore: true),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.getRect(find.byKey(const Key('seamless-body'))).top, 0);
+      expect(childTopPadding, 32);
+      expect(find.byTooltip(currentAppLocalizations.liveStatus), findsNothing);
+    },
+  );
+
+  testWidgets('AiAppsView displays catalog apps and detection status', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final bridge = _FakeBridge();
+    final container = makeContainer(bridge);
+    addTearDown(container.dispose);
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      _buildApp(container: container, navKey: navKey, home: const AiAppsView()),
+    );
+    await tester.runAsync(() async {
+      await container.read(aiAppsCatalogProvider.future);
+      await container
+          .read(procRouteActionProvider.notifier)
+          .refreshAiAppsDetection();
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('ChatGPT'), findsOneWidget);
+    expect(find.text('Claude'), findsOneWidget);
+    expect(find.text('Cursor'), findsOneWidget);
+    expect(find.text('Antigravity'), findsOneWidget);
+  });
+
+  testWidgets('ProcessRoutingView renders rules, add sheet, and flows sheet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final bridge = _FakeBridge();
+    final container = makeContainer(bridge);
+    addTearDown(container.dispose);
+
+    container
+        .read(processRoutingSettingProvider.notifier)
+        .value = const ProcessRoutingConfig(
+      enabled: true,
+      rules: [
+        ProcessRule(
+          id: 'rule_1',
+          name: 'Antigravity',
+          enabled: true,
+          processes: [
+            ProcessEntry(
+              pattern: 'Antigravity.exe',
+              kind: ProcessMatchKind.name,
+            ),
+          ],
+          targetKind: ProcessTargetKind.proxy,
+          targetValue: 'SG 01',
+          onFault: ProcessFaultPolicy.block,
+        ),
+      ],
+    );
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      _buildApp(
+        container: container,
+        navKey: navKey,
+        home: const ProcessRoutingView(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Antigravity'), findsOneWidget);
+    expect(find.text('Antigravity.exe'), findsOneWidget);
+
+    if (system.isWindows) {
+      await tester.tap(find.byTooltip(currentAppLocalizations.procAddRule));
+      await tester.pumpAndSettle();
+      expect(find.text(currentAppLocalizations.procRuleName), findsWidgets);
+      navKey.currentState?.pop();
+      await tester.pumpAndSettle();
+
+      // Healthy service banner stays hidden; Flows & maintenance live in the More menu.
+      expect(
+        find.text(currentAppLocalizations.procServiceRunning),
+        findsNothing,
+      );
+      await tester.tap(find.byTooltip(currentAppLocalizations.more));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(currentAppLocalizations.procFlows));
+      await tester.pumpAndSettle();
+      expect(find.text(currentAppLocalizations.procFlows), findsOneWidget);
+      navKey.currentState?.pop();
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('ListenersView distinguishes port-busy failure from stopped', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final bridge = _FakeBridge();
+    final stats = [
+      const ListenerStat(
+        name: defaultListenerId,
+        running: true,
+        address: '127.0.0.1:7890',
+      ),
+      ListenerStat(name: customListenerInboundName('l_busy'), running: false),
+    ];
+    final container = makeContainer(bridge, listenerStats: stats);
+    addTearDown(container.dispose);
+
+    container.read(customListenersProvider.notifier).value = const [
+      CustomListener(
+        id: 'l_busy',
+        name: '奶昔',
+        type: ProxyListenerType.mixed,
+        port: 7881,
+        enabled: true,
+        targetMode: ListenerTargetMode.proxyWithBypass,
+        targetProxy: 'SG 01',
+      ),
+    ];
+    container.read(listenerStatsProvider.notifier).value = {
+      for (final s in stats) s.name: s,
+    };
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      _buildApp(
+        container: container,
+        navKey: navKey,
+        home: const ListenersView(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(currentAppLocalizations.listenerRunning), findsOneWidget);
+    expect(find.text('端口占用'), findsOneWidget);
+  });
+
+  testWidgets(
+    'ProcServiceBanner suppresses stale interruptions and clears on retry',
+    (tester) async {
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+      container.read(proxiesStyleSettingProvider.notifier).value =
+          const ProxiesStyleProps(type: ProxiesType.list);
+
+      // 1. Stale interruption from before this session while disabled -> hidden.
+      container
+          .read(procRouteSnapshotProvider.notifier)
+          .value = ProcSyncSnapshot(
+        component: 'running',
+        confirmed: true,
+        status: ProcSvcStatus(
+          version: 5,
+          ownerSid: 'S-1-5-21-test',
+          lastInterruption: ProcInterruption(
+            atUnix: procRouteSessionStartUnix - 60,
+            reason: 'FlClash 意外退出',
+          ),
+        ),
+      );
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: const Scaffold(title: 'Test', body: ProcServiceBanner()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      if (system.isWindows) {
+        expect(find.text('FlClash 意外退出'), findsNothing);
+
+        // 2. Fresh in-session interruption -> visible until Retry acknowledges it.
+        final freshSnap = ProcSyncSnapshot(
+          component: 'running',
+          confirmed: true,
+          status: ProcSvcStatus(
+            version: 5,
+            ownerSid: 'S-1-5-21-test',
+            lastInterruption: ProcInterruption(
+              atUnix: procRouteSessionStartUnix + 30,
+              reason: '分流服务意外退出后已重启',
+            ),
+          ),
+        );
+        bridge.nextSnapshot = freshSnap;
+        container.read(procRouteSnapshotProvider.notifier).value = freshSnap;
+        await tester.pumpAndSettle();
+        expect(find.text('分流服务意外退出后已重启'), findsOneWidget);
+
+        await tester.tap(find.text(currentAppLocalizations.procRetrySync));
+        await tester.pumpAndSettle();
+        expect(find.text('分流服务意外退出后已重启'), findsNothing);
+      }
+    },
+  );
+
+  testWidgets('ProfilesView more menu opens cleanly below the button', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final bridge = _FakeBridge();
+    final container = makeContainer(bridge);
+    addTearDown(container.dispose);
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      _buildApp(
+        container: container,
+        navKey: navKey,
+        home: const ProfilesView(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final moreButton = find.byTooltip(currentAppLocalizations.more).first;
+    final buttonRect = tester.getRect(moreButton);
+    await tester.tap(moreButton);
+    await tester.pumpAndSettle();
+
+    final editItem = find.text(currentAppLocalizations.edit);
+    expect(editItem, findsOneWidget);
+    final editRect = tester.getRect(editItem);
+    expect(editRect.top, greaterThanOrEqualTo(buttonRect.bottom));
+  });
+
+  testWidgets(
+    'ProfilesView blocks deleting a profile used by an enabled listener',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+      container.read(proxiesStyleSettingProvider.notifier).value =
+          const ProxiesStyleProps(type: ProxiesType.list);
+
+      container.read(customListenersProvider.notifier).value = const [
+        CustomListener(
+          id: 'l_star',
+          name: '星辰端口',
+          type: ProxyListenerType.mixed,
+          port: 7882,
+          enabled: true,
+          targetMode: ListenerTargetMode.proxy,
+          targetProxy: '[星辰] HK 01',
+        ),
+      ];
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: const ProfilesView(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open More menu on the 2nd profile (星辰) and click Delete.
+      await tester.tap(find.byTooltip(currentAppLocalizations.more).at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(currentAppLocalizations.delete));
+      await tester.pumpAndSettle();
+
+      // Deletion must be blocked with an alert mentioning the active listener.
+      expect(find.textContaining('星辰端口', findRichText: true), findsOneWidget);
+      expect(container.read(profilesProvider).length, 2);
+    },
+  );
+
+  testWidgets('Edit Listener opens as a centered modal instead of SideSheet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final bridge = _FakeBridge();
+    final container = makeContainer(bridge);
+    addTearDown(container.dispose);
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      _buildApp(
+        container: container,
+        navKey: navKey,
+        home: const ListenersView(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip(currentAppLocalizations.listenerAdd));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SideSheet), findsNothing);
+    expect(find.text('7881'), findsWidgets);
+    navKey.currentState?.pop();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'ProxiesView in desktop centered modal keeps header clear and search in bar',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+      container.read(proxiesStyleSettingProvider.notifier).value =
+          const ProxiesStyleProps(type: ProxiesType.list);
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => showNestedSheet<void>(
+                  context,
+                  builder: (_) => const ProxiesView(picker: true),
+                ),
+                child: const Text('open proxies'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('open proxies'));
+      await tester.pumpAndSettle();
+
+      // Search must NOT float at the bottom covering list cards.
+      expect(find.byType(SearchField), findsNothing);
+      final appBar = find.descendant(
+        of: find.byType(ProxiesView),
+        matching: find.byType(AppBar),
+      );
+      final searchBtn = find.descendant(
+        of: appBar,
+        matching: find.byTooltip(
+          UiLocalizations.of(tester.element(appBar)).search,
+        ),
+      );
+      expect(searchBtn, findsOneWidget);
+
+      // The scrollable body and first group must start strictly below AppBar.
+      final appBarRect = tester.getRect(appBar);
+      final firstGroupRect = tester.getRect(
+        find.text('Proxy', findRichText: true).first,
+      );
+      expect(firstGroupRect.top, greaterThanOrEqualTo(appBarRect.bottom));
+
+      // Opening search places the SearchField inside the top bar, not at bottom.
+      await tester.tap(searchBtn);
+      await tester.pumpAndSettle();
+      final field = find.byType(SearchField);
+      expect(field, findsOneWidget);
+      final fieldRect = tester.getRect(field);
+      expect(fieldRect.top, greaterThanOrEqualTo(appBarRect.top - 2));
+      expect(fieldRect.bottom, lessThanOrEqualTo(appBarRect.bottom + 2));
+
+      navKey.currentState?.pop();
+      await tester.pumpAndSettle();
+    },
+  );
+}
