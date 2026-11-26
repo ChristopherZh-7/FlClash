@@ -161,14 +161,6 @@ class _AiAppsViewState extends ConsumerState<AiAppsView> {
 
     return Scaffold(
       title: appLocalizations.aiApps,
-      statusActions: [
-        if (system.isWindows)
-          Switch(
-            value: routing.enabled,
-            semanticLabel: appLocalizations.procMasterSwitch,
-            onChanged: action.setMasterEnabled,
-          ),
-      ],
       iconActions: [
         IconButtonData(
           glyph: AppGlyphs.refresh,

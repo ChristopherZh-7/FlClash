@@ -409,6 +409,10 @@ void main() {
     expect(find.text('Claude'), findsOneWidget);
     expect(find.text('Cursor'), findsOneWidget);
     expect(find.text('Antigravity'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.byType(Switch)),
+      findsNothing,
+    );
   });
 
   testWidgets('ProcessRoutingView renders rules, add sheet, and flows sheet', (
