@@ -63,16 +63,17 @@
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
+| Windows 10 / 11 (x64) | `FlClash-<version>-windows-x64-setup.exe` | 标准 Windows 安装包（Inno Setup，中英双语向导），支持开始菜单与桌面快捷方式，卸载时自动清理 `FlClashProcSvc` 与助手服务。 |
 | Windows 10 / 11 (x64) | `FlClash-<version>-windows-x64-portable.zip` | 免安装绿色便携包，内置主程序 `FlClash.exe`、`FlClashCore.exe`、助手服务、`flclash-procsvc.exe`、`ProxyBridgeCore.dll`、`WinDivert` 及 GeoIP / GeoSite / ASN 数据库。 |
-| 校验文件 | `SHA256SUMS.txt` | 用于校验压缩包完整性。 |
+| 校验文件 | `SHA256SUMS.txt` | 用于校验安装包与压缩包完整性。 |
 
 在 PowerShell 中校验 SHA256：
 
 ```powershell
-Get-FileHash .\FlClash-v0.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\FlClash-v0.1-windows-x64-setup.exe, .\FlClash-v0.1-windows-x64-portable.zip -Algorithm SHA256
 ```
 
-解压到任意有写入权限的目录（如 `D:\Tools\FlClash`），双击运行 `FlClash.exe` 即可。
+直接运行 `setup.exe` 安装，或将便携包解压到任意有写入权限的目录（如 `D:\Tools\FlClash`）双击 `FlClash.exe` 即可运行。
 
 ## 快速上手
 

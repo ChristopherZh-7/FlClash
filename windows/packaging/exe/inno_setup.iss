@@ -65,7 +65,7 @@ begin
   AppDir := AddBackslash(ExpandConstant('{app}'));
   StringChangeEx(AppDir, '''', '''''', True);
   Exec('powershell.exe',
-    '-NoProfile -NonInteractive -Command "Get-Process -Name FlClash,FlClashCore,FlClashHelperService -ErrorAction SilentlyContinue | ' +
+    '-NoProfile -NonInteractive -Command "Get-Process -Name FlClash,FlClashCore,FlClashHelperService,flclash-procsvc -ErrorAction SilentlyContinue | ' +
     'Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + ''', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
@@ -79,6 +79,18 @@ begin
   if FileExists(HelperPath) then
   begin
     Exec(HelperPath, 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
+
+procedure UnregisterProcService;
+var
+  ProcSvcPath: String;
+  ResultCode: Integer;
+begin
+  ProcSvcPath := ExpandConstant('{app}\\flclash-procsvc.exe');
+  if FileExists(ProcSvcPath) then
+  begin
+    Exec(ProcSvcPath, '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
 
@@ -141,6 +153,7 @@ end;
 
 function InitializeUninstall(): Boolean;
 begin
+  UnregisterProcService;
   UnregisterHelperService;
   KillProcesses;
   ClearStaleProxy;

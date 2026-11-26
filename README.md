@@ -59,20 +59,21 @@ A Windows desktop proxy client built on [FlClash](https://github.com/chen08209/F
 
 ## Download
 
-Get the latest portable package from [GitHub Releases](https://github.com/ChristopherZh-7/FlClash/releases/latest):
+Get the latest build from [GitHub Releases](https://github.com/ChristopherZh-7/FlClash/releases/latest):
 
 | Platform | Asset | Notes |
 | --- | --- | --- |
+| Windows 10 / 11 (x64) | `FlClash-<version>-windows-x64-setup.exe` | Standard Windows installer (Inno Setup, bilingual EN/ZH) with Start Menu & optional Desktop shortcut, plus automatic service/WFP cleanup on uninstall. |
 | Windows 10 / 11 (x64) | `FlClash-<version>-windows-x64-portable.zip` | Zero-install portable bundle including Flutter app, mihomo core (`FlClashCore.exe`), helper service, `flclash-procsvc.exe`, `ProxyBridgeCore.dll`, `WinDivert`, and GeoIP/GeoSite/ASN databases. |
-| Checksums | `SHA256SUMS.txt` | Verify archive integrity before running. |
+| Checksums | `SHA256SUMS.txt` | Verify installer or archive integrity before running. |
 
-Verify the download in PowerShell:
+Verify downloads in PowerShell:
 
 ```powershell
-Get-FileHash .\FlClash-v0.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\FlClash-v0.1-windows-x64-setup.exe, .\FlClash-v0.1-windows-x64-portable.zip -Algorithm SHA256
 ```
 
-Unzip to any writable directory (for example `D:\Tools\FlClash`) and run `FlClash.exe`.
+Run the installer (`setup.exe`), or unzip the portable archive to any writable directory (for example `D:\Tools\FlClash`) and run `FlClash.exe`.
 
 ## Quick Start
 
