@@ -8,6 +8,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/config/general.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status.dart';
 import 'package:fl_clash/views/listeners/proxy_picker_sheet.dart';
 import 'package:fl_clash/views/process_routing/process_entry_badge.dart';
@@ -19,6 +20,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 class _MockCoreHandler extends Mock implements CoreHandlerInterface {}
 
@@ -134,6 +136,12 @@ void main() {
 
   setUpAll(() {
     loadAppLocalizations(const Locale('zh'));
+    globalState.packageInfo = PackageInfo(
+      appName: appName,
+      packageName: 'com.follow.clash',
+      version: '0.2',
+      buildNumber: '1',
+    );
   });
 
   ProviderContainer makeContainer(
@@ -881,6 +889,58 @@ void main() {
           kind: ProcessMatchKind.path,
         ),
       );
+    },
+  );
+
+  testWidgets(
+    'Upstream updater prompts, auto-update toggle, and disclaimer entries are removed',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+
+      expect(
+        await container.read(commonActionProvider.notifier).autoCheckUpdate(),
+        isFalse,
+      );
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: const ToolsView(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(currentAppLocalizations.disclaimer), findsNothing);
+
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: const GeneralView(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(currentAppLocalizations.autoCheckUpdate), findsNothing);
+
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: const AboutView(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(currentAppLocalizations.checkUpdate), findsNothing);
+      expect(find.text('Telegram'), findsNothing);
+      expect(find.text('github.com/ChristopherZh-7/FlClash'), findsOneWidget);
     },
   );
 }
