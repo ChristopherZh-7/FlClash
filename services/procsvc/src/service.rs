@@ -38,6 +38,7 @@ const EXIT_WFP: u32 = 4;
 const EXIT_RUNTIME: u32 = 5;
 const EXIT_PIPE: u32 = 6;
 const EXIT_INSTALL_DIR: u32 = 7;
+const EXIT_UNSUPPORTED_ARCH: u32 = 8;
 
 const START_WAIT_HINT: Duration = Duration::from_secs(30);
 const STOP_WAIT_HINT: Duration = Duration::from_secs(10);
@@ -84,6 +85,9 @@ fn service_main(_args: Vec<OsString>) {
 
 /// 装配、运行直到被要求停止，返回退出码。返回前服务（及其引擎）已析构。
 fn run_service(status: &ServiceStatusHandle, rx: UnboundedReceiver<Event>) -> ServiceExitCode {
+    if crate::install::is_windows_arm64() {
+        return ServiceExitCode::ServiceSpecific(EXIT_UNSUPPORTED_ARCH);
+    }
     let _ = status.set_service_status(ServiceStatus {
         wait_hint: START_WAIT_HINT,
         ..service_status(ServiceState::StartPending, ServiceExitCode::NO_ERROR)

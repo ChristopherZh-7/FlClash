@@ -111,8 +111,12 @@ class RustProcRouteBridge implements ProcRouteBridge {
     required String targetKind,
     required String targetValue,
   }) async {
-    if (!system.isWindows) {
-      throw const MessageException('Windows only');
+    if (!system.supportsProcessRouting) {
+      throw MessageException(
+        system.isWindowsArm64
+            ? currentAppLocalizations.procArm64Unsupported
+            : 'Windows only',
+      );
     }
     return rust_api.procrouteLaunchAiApp(
       processes: processes,
@@ -123,7 +127,7 @@ class RustProcRouteBridge implements ProcRouteBridge {
 
   @override
   Future<List<StorePackageEvent>> pollStoreEvents() async {
-    if (!system.isWindows) {
+    if (!system.usesWinDivertProcessRouting) {
       return const [];
     }
     try {
@@ -144,8 +148,14 @@ class RustProcRouteBridge implements ProcRouteBridge {
     required bool retry,
     required bool fetchFlows,
   }) async {
-    if (!system.isWindows) {
-      return const ProcSyncSnapshot(component: 'unsupported');
+    if (!system.usesWinDivertProcessRouting) {
+      return ProcSyncSnapshot(
+        component: system.usesTunProcessRouting
+            ? 'tunRequired'
+            : system.isWindowsArm64
+            ? 'unsupportedArm64'
+            : 'unsupported',
+      );
     }
     try {
       final raw = await rust_api.procrouteSync(
@@ -166,7 +176,7 @@ class RustProcRouteBridge implements ProcRouteBridge {
 
   @override
   Future<bool> goodbye() async {
-    if (!system.isWindows) {
+    if (!system.usesWinDivertProcessRouting) {
       return false;
     }
     try {
@@ -178,7 +188,7 @@ class RustProcRouteBridge implements ProcRouteBridge {
 
   @override
   Future<void> cleanupFilters() async {
-    if (!system.isWindows) {
+    if (!system.usesWinDivertProcessRouting) {
       return;
     }
     await rust_api.procrouteCleanupFilters();
@@ -188,6 +198,9 @@ class RustProcRouteBridge implements ProcRouteBridge {
   Future<void> serviceCommand(String action) async {
     if (!system.isWindows) {
       return;
+    }
+    if (action == 'install' && !system.usesWinDivertProcessRouting) {
+      throw MessageException(currentAppLocalizations.procArm64Unsupported);
     }
     await rust_api.procrouteServiceCommand(action: action);
   }
@@ -207,7 +220,13 @@ class ProcRouteSnapshot extends _$ProcRouteSnapshot
     with AutoDisposeNotifierMixin {
   @override
   ProcSyncSnapshot build() => ProcSyncSnapshot(
-    component: system.isWindows ? 'notInstalled' : 'unsupported',
+    component: !system.isWindows
+        ? 'unsupported'
+        : system.usesTunProcessRouting
+        ? 'tunRequired'
+        : system.isWindowsArm64
+        ? 'unsupportedArm64'
+        : 'notInstalled',
   );
 }
 
@@ -303,12 +322,65 @@ class ProcRouteAction extends _$ProcRouteAction {
     return map;
   }
 
+  ProcSyncSnapshot _tunSnapshot() {
+    final coreRunning = ref.read(isStartProvider);
+    final tunEnabled = ref.read(patchClashConfigProvider).tun.enable;
+    return coreRunning && tunEnabled
+        ? const ProcSyncSnapshot(component: 'running', confirmed: true)
+        : const ProcSyncSnapshot(component: 'tunRequired', confirmed: false);
+  }
+
+  Future<void> applyTunProcessRouting() async {
+    if (!system.usesTunProcessRouting) {
+      return;
+    }
+    ref.read(procRouteSnapshotProvider.notifier).value = _tunSnapshot();
+    if (ref.read(coreStatusProvider) == CoreStatus.connected &&
+        ref.read(isStartProvider)) {
+      await ref.read(setupActionProvider.notifier).applyProfile(silence: true);
+    }
+  }
+
+  Future<void> enableTunForProcessRouting() async {
+    if (!system.usesTunProcessRouting) {
+      return;
+    }
+    if (!ref.read(patchClashConfigProvider).tun.enable) {
+      ref
+          .read(patchClashConfigProvider.notifier)
+          .update((state) => state.copyWith.tun(enable: true));
+    }
+    if (!ref.read(processRoutingSettingProvider).enabled) {
+      ref
+          .read(processRoutingSettingProvider.notifier)
+          .update((state) => state.copyWith(enabled: true));
+    }
+    if (ref.read(coreStatusProvider) == CoreStatus.connected) {
+      if (!ref.read(isStartProvider)) {
+        await ref
+            .read(setupActionProvider.notifier)
+            .setRunning(true, initialize: !ref.read(initProvider));
+      }
+      await ref.read(setupActionProvider.notifier).applyProfile(silence: true);
+    }
+    ref.read(procRouteSnapshotProvider.notifier).value = _tunSnapshot();
+  }
+
   Future<ProcSyncSnapshot> syncNow({
     bool retry = false,
     bool fetchFlows = false,
   }) async {
-    if (!system.isWindows) {
-      return ref.read(procRouteSnapshotProvider);
+    if (system.usesTunProcessRouting) {
+      final snap = _tunSnapshot();
+      ref.read(procRouteSnapshotProvider.notifier).value = snap;
+      return snap;
+    }
+    if (!system.usesWinDivertProcessRouting) {
+      final unsupported = ProcSyncSnapshot(
+        component: system.isWindowsArm64 ? 'unsupportedArm64' : 'unsupported',
+      );
+      ref.read(procRouteSnapshotProvider.notifier).value = unsupported;
+      return unsupported;
     }
     if (_syncing && !retry) {
       return ref.read(procRouteSnapshotProvider);
@@ -378,7 +450,7 @@ class ProcRouteAction extends _$ProcRouteAction {
   }
 
   Future<void> goodbyeOnExit() async {
-    if (!system.isWindows) {
+    if (!system.usesWinDivertProcessRouting) {
       return;
     }
     final snapshot = ref.read(procRouteSnapshotProvider);
@@ -389,6 +461,13 @@ class ProcRouteAction extends _$ProcRouteAction {
   }
 
   Future<void> installService() async {
+    if (!system.usesWinDivertProcessRouting) {
+      throw MessageException(
+        system.isWindowsArm64
+            ? currentAppLocalizations.procArm64Unsupported
+            : currentAppLocalizations.procWindowsOnly,
+      );
+    }
     await _bridge.serviceCommand('install');
     await Future<void>.delayed(const Duration(milliseconds: 500));
     await syncNow(retry: true, fetchFlows: true);
@@ -396,11 +475,29 @@ class ProcRouteAction extends _$ProcRouteAction {
 
   Future<void> uninstallService() async {
     await _bridge.serviceCommand('uninstall');
+    if (!system.usesWinDivertProcessRouting) {
+      ref
+          .read(procRouteSnapshotProvider.notifier)
+          .value = system.usesTunProcessRouting
+          ? _tunSnapshot()
+          : ProcSyncSnapshot(
+              component: system.isWindowsArm64
+                  ? 'unsupportedArm64'
+                  : 'unsupported',
+            );
+      return;
+    }
     await Future<void>.delayed(const Duration(milliseconds: 500));
     await syncNow();
   }
 
   Future<void> cleanupFilters() async {
+    if (!system.usesWinDivertProcessRouting) {
+      if (system.isWindows) {
+        await _bridge.serviceCommand('cleanup');
+      }
+      return;
+    }
     try {
       await _bridge.cleanupFilters();
     } catch (_) {
@@ -648,10 +745,21 @@ class ProcRouteAction extends _$ProcRouteAction {
   }
 
   void setMasterEnabled(bool enabled) {
+    if (enabled && !system.supportsProcessRouting) {
+      return;
+    }
     ref
         .read(processRoutingSettingProvider.notifier)
         .update((state) => state.copyWith(enabled: enabled));
-    unawaited(syncNow(fetchFlows: enabled));
+    if (system.usesTunProcessRouting) {
+      if (enabled) {
+        unawaited(enableTunForProcessRouting());
+      } else {
+        unawaited(applyTunProcessRouting());
+      }
+    } else if (system.usesWinDivertProcessRouting) {
+      unawaited(syncNow(fetchFlows: enabled));
+    }
   }
 
   void saveProcessRule(ProcessRule rule) {
@@ -791,6 +899,13 @@ class ProcRouteAction extends _$ProcRouteAction {
   }
 
   Future<String> launchAiApp(AiAppCatalogEntry app) async {
+    if (!system.supportsProcessRouting) {
+      throw MessageException(
+        system.isWindowsArm64
+            ? currentAppLocalizations.procArm64Unsupported
+            : currentAppLocalizations.procWindowsOnly,
+      );
+    }
     final detectMap = await refreshAiAppsDetection();
     final info = detectMap[app.id];
     if (info == null ||
@@ -798,6 +913,37 @@ class ProcRouteAction extends _$ProcRouteAction {
         info.targetKind == null ||
         info.targetValue == null) {
       throw MessageException('${app.name} is not installed');
+    }
+
+    if (system.usesTunProcessRouting) {
+      if (!ref.read(patchClashConfigProvider).tun.enable) {
+        ref
+            .read(patchClashConfigProvider.notifier)
+            .update((state) => state.copyWith.tun(enable: true));
+      }
+      if (!ref.read(isStartProvider)) {
+        await ref
+            .read(setupActionProvider.notifier)
+            .setRunning(true, initialize: !ref.read(initProvider));
+      }
+      final existing = ruleForAiApp(app.id);
+      if (existing == null || !existing.enabled) {
+        setAiAppEnabled(app, true);
+      }
+      if (!ref.read(processRoutingSettingProvider).enabled) {
+        ref
+            .read(processRoutingSettingProvider.notifier)
+            .update((state) => state.copyWith(enabled: true));
+      }
+      await ref.read(setupActionProvider.notifier).applyProfile(silence: true);
+      await syncNow();
+      final outcome = await _bridge.launchAiApp(
+        processes: app.processes,
+        targetKind: info.targetKind!,
+        targetValue: info.targetValue!,
+      );
+      unawaited(refreshAiAppsDetection());
+      return outcome;
     }
 
     if (!ref.read(isStartProvider)) {

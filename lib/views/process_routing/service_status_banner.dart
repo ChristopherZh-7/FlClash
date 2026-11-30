@@ -60,6 +60,117 @@ class _ProcServiceBannerState extends ConsumerState<ProcServiceBanner> {
       );
     }
 
+    if (system.usesTunProcessRouting) {
+      final coreRunning = ref.watch(isStartProvider);
+      final tunEnabled = ref.watch(
+        patchClashConfigProvider.select((state) => state.tun.enable),
+      );
+      final tunReady = coreRunning && tunEnabled;
+      if (tunReady && !widget.showWhenHealthy) {
+        return const SizedBox.shrink();
+      }
+      final bg = tunReady
+          ? colorScheme.successContainer
+          : colorScheme.warningContainer;
+      final fg = tunReady
+          ? colorScheme.onSuccessContainer
+          : colorScheme.onWarningContainer;
+      return DecoratedBox(
+        decoration: ShapeDecoration(color: bg, shape: AppShape.xl),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Row(
+                spacing: 10,
+                children: [
+                  GlyphIcon(
+                    tunReady ? AppGlyphs.checkCircle : AppGlyphs.warning,
+                    size: 18,
+                    color: fg,
+                  ),
+                  Expanded(
+                    child: Text(
+                      tunReady
+                          ? appLocalizations.procArm64TunRunning
+                          : appLocalizations.procArm64TunRequired,
+                      style: AppTextStyle.subheadline
+                          .of(context, emphasized: true)
+                          .copyWith(color: fg),
+                    ),
+                  ),
+                  if (_busy)
+                    const ActivityIndicator(size: 16)
+                  else if (!tunReady)
+                    FilledButton(
+                      onPressed: () =>
+                          unawaited(_run(action.enableTunForProcessRouting)),
+                      child: Text(appLocalizations.procEnableTun),
+                    ),
+                ],
+              ),
+              if (!tunReady)
+                Text(
+                  appLocalizations.procArm64TunRequiredDesc,
+                  style: AppTextStyle.caption1.of(context).copyWith(color: fg),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (system.isWindowsArm64 || snapshot.component == 'unsupportedArm64') {
+      return DecoratedBox(
+        decoration: ShapeDecoration(
+          color: colorScheme.warningContainer,
+          shape: AppShape.xl,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Row(
+                spacing: 10,
+                children: [
+                  GlyphIcon(
+                    AppGlyphs.warning,
+                    size: 18,
+                    color: colorScheme.onWarningContainer,
+                  ),
+                  Expanded(
+                    child: Text(
+                      appLocalizations.procArm64Unsupported,
+                      style: AppTextStyle.subheadline
+                          .of(context, emphasized: true)
+                          .copyWith(color: colorScheme.onWarningContainer),
+                    ),
+                  ),
+                  if (_busy)
+                    const ActivityIndicator(size: 16)
+                  else
+                    OutlinedButton(
+                      onPressed: () => unawaited(_run(action.uninstallService)),
+                      child: Text(appLocalizations.procUninstallService),
+                    ),
+                ],
+              ),
+              Text(
+                appLocalizations.procArm64UnsupportedDesc,
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: colorScheme.onWarningContainer),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final status = snapshot.status;
     final routingEnabled = ref.watch(
       processRoutingSettingProvider.select((state) => state.enabled),

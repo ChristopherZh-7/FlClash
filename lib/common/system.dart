@@ -18,10 +18,18 @@ typedef ProcessRunner =
 
 class System {
   static System? _instance;
+  static const _imageFileMachineArm64 = 0xAA64;
   bool _isTV = false;
+  bool? _cachedIsWindowsArm64;
 
   @visibleForTesting
   ProcessRunner runProcess = Process.run;
+
+  @visibleForTesting
+  bool? debugWindowsArm64Override;
+
+  @visibleForTesting
+  bool? debugNativeWindowsArm64Override;
 
   System._internal();
 
@@ -33,6 +41,86 @@ class System {
   bool get isDesktop => isWindows || isMacOS || isLinux;
 
   bool get isWindows => Platform.isWindows;
+
+  bool get isWindowsArm64 {
+    if (!isWindows) {
+      return false;
+    }
+    final override = debugWindowsArm64Override;
+    if (override != null) {
+      return override;
+    }
+    if (debugNativeWindowsArm64Override == true) {
+      return true;
+    }
+    return _cachedIsWindowsArm64 ??= _detectWindowsArm64();
+  }
+
+  /// True when running a native Windows ARM64 build (whose bundled
+  /// `FlClashCore.exe` embeds the WHQL-signed ARM64 `wintun.dll`).
+  bool get isNativeWindowsArm64 {
+    if (!isWindows) {
+      return false;
+    }
+    final override = debugNativeWindowsArm64Override;
+    if (override != null) {
+      return override;
+    }
+    return Abi.current() == Abi.windowsArm64;
+  }
+
+  /// Windows x64 uses the WinDivert `FlClashProcSvc` engine.
+  bool get usesWinDivertProcessRouting => isWindows && !isWindowsArm64;
+
+  /// Native Windows ARM64 uses Mihomo's Wintun ARM64 TUN engine with
+  /// `PROCESS-PATH` / `PROCESS-NAME` rules (no x64 WinDivert driver needed).
+  bool get usesTunProcessRouting => isNativeWindowsArm64;
+
+  /// True when process routing can run on this host/build.
+  bool get supportsProcessRouting =>
+      usesWinDivertProcessRouting || usesTunProcessRouting;
+
+  static bool _detectWindowsArm64() {
+    if (!Platform.isWindows) {
+      return false;
+    }
+    try {
+      final kernel32 = DynamicLibrary.open('kernel32.dll');
+      final getCurrentProcess = kernel32
+          .lookupFunction<IntPtr Function(), int Function()>(
+            'GetCurrentProcess',
+          );
+      final isWow64Process2 = kernel32
+          .lookupFunction<
+            Int32 Function(IntPtr, Pointer<Uint16>, Pointer<Uint16>),
+            int Function(int, Pointer<Uint16>, Pointer<Uint16>)
+          >('IsWow64Process2');
+      final processMachine = calloc<Uint16>();
+      final nativeMachine = calloc<Uint16>();
+      try {
+        final ok = isWow64Process2(
+          getCurrentProcess(),
+          processMachine,
+          nativeMachine,
+        );
+        if (ok != 0) {
+          return nativeMachine.value == _imageFileMachineArm64;
+        }
+      } finally {
+        calloc.free(processMachine);
+        calloc.free(nativeMachine);
+      }
+    } catch (_) {}
+    for (final key in const [
+      'PROCESSOR_ARCHITECTURE',
+      'PROCESSOR_ARCHITEW6432',
+    ]) {
+      if ((Platform.environment[key] ?? '').toUpperCase() == 'ARM64') {
+        return true;
+      }
+    }
+    return false;
+  }
 
   bool get isMacOS => Platform.isMacOS;
 

@@ -34,7 +34,9 @@ class _AiAppsViewState extends ConsumerState<AiAppsView> {
       if (mounted && system.isWindows) {
         final action = ref.read(procRouteActionProvider.notifier);
         unawaited(action.refreshAiAppsDetection());
-        unawaited(action.syncNow(fetchFlows: true));
+        if (system.supportsProcessRouting) {
+          unawaited(action.syncNow(fetchFlows: true));
+        }
       }
     });
   }
@@ -168,7 +170,9 @@ class _AiAppsViewState extends ConsumerState<AiAppsView> {
           onPressed: system.isWindows
               ? () {
                   unawaited(action.refreshAiAppsDetection());
-                  unawaited(action.syncNow(fetchFlows: true));
+                  if (system.supportsProcessRouting) {
+                    unawaited(action.syncNow(fetchFlows: true));
+                  }
                 }
               : null,
         ),
@@ -370,7 +374,7 @@ class _AiAppCard extends ConsumerWidget {
               Switch(
                 value: ruleEnabled,
                 semanticLabel: app.name,
-                onChanged: system.isWindows ? onToggle : null,
+                onChanged: system.supportsProcessRouting ? onToggle : null,
               ),
             ],
           ),
@@ -470,7 +474,9 @@ class _AiAppCard extends ConsumerWidget {
               ),
               if (installed)
                 FilledButton.icon(
-                  onPressed: isLaunching || !system.isWindows ? null : onLaunch,
+                  onPressed: isLaunching || !system.supportsProcessRouting
+                      ? null
+                      : onLaunch,
                   icon: isLaunching
                       ? const ActivityIndicator(size: 16)
                       : const GlyphIcon(

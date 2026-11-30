@@ -48,7 +48,9 @@ CoreOptions coreOptions(Ref ref) {
 @riverpod
 ListenerYamlPlan listenerYamlPlan(Ref ref) {
   final customListeners = ref.watch(customListenersProvider);
-  final processRouting = ref.watch(processRoutingSettingProvider);
+  final processRouting = system.usesWinDivertProcessRouting
+      ? ref.watch(processRoutingSettingProvider)
+      : defaultProcessRoutingConfig;
   final authentication = ref.watch(
     networkSettingProvider.select((state) => state.authentication.credentials),
   );

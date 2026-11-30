@@ -372,6 +372,91 @@ ListenerYamlPlan buildListenerYamlPlan({
   );
 }
 
+/// Generates top-priority Mihomo `PROCESS-PATH` / `PROCESS-NAME` / `SUB-RULE`
+/// rules for native Windows ARM64 where Mihomo's Wintun ARM64 TUN handles
+/// per-process routing without WinDivert.
+///
+/// Path entries are emitted before Name entries to match WinDivert specificity.
+List<String> buildTunProcessRules({
+  required ProcessRoutingConfig processRouting,
+  required List<CustomListener> customListeners,
+  Set<String>? validOutbounds,
+  Set<String> availableSubRules = const {},
+}) {
+  if (!processRouting.enabled) {
+    return const [];
+  }
+  final listenerById = {for (final item in customListeners) item.id: item};
+  final pathRules = <String>[];
+  final nameRules = <String>[];
+  final seen = <String>{};
+
+  for (final rule in processRouting.rules) {
+    if (!rule.enabled) {
+      continue;
+    }
+    String? directTarget;
+    String? subRuleName;
+    switch (rule.targetKind) {
+      case ProcessTargetKind.defaultProxy:
+        continue;
+      case ProcessTargetKind.direct:
+        directTarget = 'DIRECT';
+      case ProcessTargetKind.block:
+        directTarget = 'REJECT';
+      case ProcessTargetKind.proxy:
+        final proxy = rule.targetValue?.trim();
+        if (!_isUsableOutbound(proxy, validOutbounds)) {
+          continue;
+        }
+        directTarget = proxy;
+      case ProcessTargetKind.listener:
+        final listener = listenerById[rule.targetValue];
+        if (listener == null) {
+          continue;
+        }
+        final proxy = listener.targetProxy?.trim();
+        if (listener.targetMode == ListenerTargetMode.followRules ||
+            !_isUsableOutbound(proxy, validOutbounds)) {
+          continue;
+        }
+        directTarget = proxy;
+        final candidateSub = customListenerSubRuleName(listener.id);
+        if (availableSubRules.contains(candidateSub)) {
+          subRuleName = candidateSub;
+        }
+    }
+
+    for (final entry in rule.processes) {
+      final pattern = normalizeProcessPattern(entry.pattern);
+      if (pattern.isEmpty || pattern.contains(',')) {
+        continue;
+      }
+      final key = '${entry.kind.name}:${pattern.toLowerCase()}';
+      if (!seen.add(key)) {
+        continue;
+      }
+      final ruleType = entry.kind == ProcessMatchKind.path
+          ? 'PROCESS-PATH'
+          : 'PROCESS-NAME';
+      final canUseSubRule =
+          subRuleName != null &&
+          !pattern.contains('(') &&
+          !pattern.contains(')');
+      final line = canUseSubRule
+          ? 'SUB-RULE,($ruleType,$pattern),$subRuleName'
+          : '$ruleType,$pattern,$directTarget';
+      if (entry.kind == ProcessMatchKind.path) {
+        pathRules.add(line);
+      } else {
+        nameRules.add(line);
+      }
+    }
+  }
+
+  return [...pathRules, ...nameRules];
+}
+
 int? resolveEffectiveSystemProxyPort({
   required int mixedPort,
   required List<CustomListener> customListeners,

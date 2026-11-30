@@ -4018,6 +4018,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get procWindowsOnly => '进程分流与 AI 应用自动识别仅支持 Windows 桌面端。';
 
   @override
+  String get procArm64Unsupported => '请使用 Windows ARM64 原生版本以启用进程分流。';
+
+  @override
+  String get procArm64UnsupportedDesc =>
+      '当前 x64 版本无法在 ARM64 内核加载驱动，请安装 Windows ARM64 版本（原生 Wintun TUN 支持进程分流），或使用系统代理 / 多端口入站。';
+
+  @override
+  String get procArm64TunRequired => '开启 TUN 以启用 ARM64 进程分流。';
+
+  @override
+  String get procArm64TunRequiredDesc =>
+      'Windows ARM64 通过原生 Wintun TUN 匹配进程规则，无需 WinDivert 驱动。';
+
+  @override
+  String get procArm64TunRunning => 'ARM64 原生 TUN 进程分流运行中。';
+
+  @override
+  String get procEnableTun => '开启 TUN';
+
+  @override
   String get listenerDefaultName => '默认监听器';
 
   @override

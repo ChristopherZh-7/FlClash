@@ -84,10 +84,40 @@ begin
   Exec(ExpandConstant('{sys}\sc.exe'), 'delete FlClashHelperService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+function IsArm64Host: Boolean;
+begin
+  Result := ProcessorArchitecture = paARM64;
+end;
+
+procedure CleanupProcServiceOnArm64;
+var
+  ProcSvcPath: String;
+  ResultCode: Integer;
+begin
+  // WinDivert64.sys cannot load on Windows ARM64 kernels; force-clean any
+  // previously installed or wedged FlClashProcSvc and residual WFP filters.
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM flclash-procsvc.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\sc.exe'), 'delete FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  ProcSvcPath := ExpandConstant('{app}\flclash-procsvc.exe');
+  if not FileExists(ProcSvcPath) then
+    ProcSvcPath := ExpandConstant('{commonpf64}\FlClash\ProcessRouting\flclash-procsvc.exe');
+  if FileExists(ProcSvcPath) then
+    Exec(ProcSvcPath, '--cleanup', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  DelTree(ExpandConstant('{commonpf64}\FlClash\ProcessRouting'), True, True, True);
+  DelTree(ExpandConstant('{app}\procsvc'), True, True, True);
+end;
+
 procedure StopProcService;
 var
   ResultCode: Integer;
 begin
+  if IsArm64Host then
+  begin
+    ProcServiceWasRunning := False;
+    CleanupProcServiceOnArm64;
+    Exit;
+  end;
   ProcServiceWasRunning :=
     Exec(ExpandConstant('{sys}\sc.exe'), 'stop FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and
     (ResultCode = 0);
@@ -97,7 +127,7 @@ procedure StartProcServiceIfNeeded;
 var
   ResultCode: Integer;
 begin
-  if ProcServiceWasRunning then
+  if (not IsArm64Host) and ProcServiceWasRunning then
   begin
     Exec(ExpandConstant('{sys}\sc.exe'), 'start FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
@@ -111,10 +141,15 @@ begin
   ProcSvcPath := ExpandConstant('{app}\\flclash-procsvc.exe');
   if FileExists(ProcSvcPath) then
   begin
-    Exec(ProcSvcPath, '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if (not Exec(ProcSvcPath, '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
+    begin
+      Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM flclash-procsvc.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Exec(ExpandConstant('{sys}\sc.exe'), 'delete FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    end;
   end else
   begin
     Exec(ExpandConstant('{sys}\sc.exe'), 'stop FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM flclash-procsvc.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec(ExpandConstant('{sys}\sc.exe'), 'delete FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;

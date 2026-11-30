@@ -392,7 +392,9 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
     final validOutbounds = data.outboundNames ?? outboundNamesOf(rawConfig);
     final listenerPlan = buildListenerYamlPlan(
       customListeners: data.customListeners,
-      processRouting: data.processRouting,
+      processRouting: system.usesWinDivertProcessRouting
+          ? data.processRouting
+          : defaultProcessRoutingConfig,
       defaultMixedPort: realPatchConfig.mixedPort,
       defaultAllowLan: realPatchConfig.allowLan,
       authentication: data.authentication,
@@ -463,7 +465,22 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
             fallback: data.defaultExitTarget ?? lastMatchTarget(rules),
           ),
         );
-  rawConfig['rules'] = [...mitmRules, ...rules];
+  final tunProcessRules = !data.safeMode && system.usesTunProcessRouting
+      ? buildTunProcessRules(
+          processRouting: data.processRouting,
+          customListeners: data.customListeners,
+          validOutbounds: data.outboundNames ?? outboundNamesOf(rawConfig),
+          availableSubRules: rawConfig['sub-rules'] is Map
+              ? (rawConfig['sub-rules'] as Map).keys
+                    .map((k) => k.toString())
+                    .toSet()
+              : const <String>{},
+        )
+      : const <String>[];
+  if (tunProcessRules.isNotEmpty) {
+    rawConfig['find-process-mode'] = 'always';
+  }
+  rawConfig['rules'] = [...mitmRules, ...tunProcessRules, ...rules];
   final yaml = await _encodeYaml(Map<String, dynamic>.from(rawConfig));
   return (yaml: yaml, md5: yaml.toMd5(), counts: configCountsOf(rawConfig));
 }

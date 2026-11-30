@@ -30,7 +30,7 @@ class _ProcessRoutingViewState extends ConsumerState<ProcessRoutingView> {
     super.initState();
     _scrollController = sheetScrollController(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && system.isWindows) {
+      if (mounted && system.supportsProcessRouting) {
         final action = ref.read(procRouteActionProvider.notifier);
         unawaited(action.refreshRunningProcesses());
         unawaited(action.syncNow(fetchFlows: true));
@@ -91,7 +91,7 @@ class _ProcessRoutingViewState extends ConsumerState<ProcessRoutingView> {
       searchState: AppBarSearchState(
         onSearch: (value) => setState(() => _query = value),
       ),
-      menuItems: system.isWindows
+      menuItems: system.usesWinDivertProcessRouting
           ? [
               PopupMenuItem(
                 glyph: AppGlyphs.connections,
@@ -126,8 +126,36 @@ class _ProcessRoutingViewState extends ConsumerState<ProcessRoutingView> {
                 ),
               ],
             ]
+          : system.usesTunProcessRouting
+          ? [
+              if (snapshot.component != 'running')
+                PopupMenuItem(
+                  glyph: AppGlyphs.vpn,
+                  label: appLocalizations.procEnableTun,
+                  onPressed: () => unawaited(
+                    globalState.safeRun(action.enableTunForProcessRouting),
+                  ),
+                ),
+              PopupMenuItem(
+                danger: true,
+                glyph: AppGlyphs.delete,
+                label: appLocalizations.procUninstallService,
+                onPressed: () =>
+                    unawaited(globalState.safeRun(action.uninstallService)),
+              ),
+            ]
+          : system.isWindowsArm64
+          ? [
+              PopupMenuItem(
+                danger: true,
+                glyph: AppGlyphs.delete,
+                label: appLocalizations.procUninstallService,
+                onPressed: () =>
+                    unawaited(globalState.safeRun(action.uninstallService)),
+              ),
+            ]
           : const [],
-      primaryAction: system.isWindows
+      primaryAction: system.supportsProcessRouting
           ? IconButtonData(
               glyph: AppGlyphs.add,
               tooltip: appLocalizations.procAddRule,
@@ -137,7 +165,7 @@ class _ProcessRoutingViewState extends ConsumerState<ProcessRoutingView> {
       body: Builder(
         builder: (context) {
           final items = <Widget>[
-            if (system.isWindows)
+            if (system.supportsProcessRouting)
               Card(
                 radius: AppCorner.xl,
                 padding: const EdgeInsets.symmetric(
@@ -173,7 +201,7 @@ class _ProcessRoutingViewState extends ConsumerState<ProcessRoutingView> {
                       illustration: NullStatusIllustration.apps,
                       label: appLocalizations.procEmpty,
                     ),
-                    if (system.isWindows)
+                    if (system.supportsProcessRouting)
                       FilledButton.icon(
                         onPressed: () => unawaited(_openForm()),
                         icon: const GlyphIcon(AppGlyphs.add, fill: 1, size: 18),
@@ -339,7 +367,9 @@ class _ProcessRuleCardState extends ConsumerState<_ProcessRuleCard> {
               Switch(
                 value: rule.enabled,
                 semanticLabel: rule.name,
-                onChanged: (value) => action.toggleProcessRule(rule.id, value),
+                onChanged: system.supportsProcessRouting
+                    ? (value) => action.toggleProcessRule(rule.id, value)
+                    : null,
               ),
               IconButton(
                 tooltip: appLocalizations.edit,

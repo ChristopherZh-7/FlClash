@@ -37,7 +37,8 @@ use windows_sys::Win32::System::Services::{
     SetServiceObjectSecurity, SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_STOP,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, TerminateProcess, WaitForSingleObject,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
 use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
@@ -251,9 +252,36 @@ pub fn is_elevated() -> bool {
     }
 }
 
+const IMAGE_FILE_MACHINE_ARM64: u16 = 0xAA64;
+
+/// 检测宿主机是否为 Windows ARM64（即使当前进程在 Prism x64 模拟下运行也能准确识别）。
+pub fn is_windows_arm64() -> bool {
+    type IsWow64Process2Fn = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> i32;
+    if let Ok(k32) = libloading::os::windows::Library::open_already_loaded("kernel32.dll") {
+        // SAFETY: IsWow64Process2 签名符合 Win32 ABI，两个输出指针均为局部变量。
+        if let Ok(sym) = unsafe { k32.get::<IsWow64Process2Fn>(b"IsWow64Process2\0") } {
+            let (mut process_machine, mut native_machine) = (0u16, 0u16);
+            let ok = unsafe { sym(GetCurrentProcess(), &mut process_machine, &mut native_machine) };
+            if ok != 0 {
+                return native_machine == IMAGE_FILE_MACHINE_ARM64;
+            }
+        }
+    }
+    ["PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432"]
+        .into_iter()
+        .any(|key| {
+            std::env::var(key)
+                .ok()
+                .is_some_and(|v| v.eq_ignore_ascii_case("ARM64"))
+        })
+}
+
 /// 停止旧服务 → 复制文件 → 写 owner.sid → 创建或更新服务（自动启动、LocalSystem）
 /// → 服务 DACL 给所有者启动/停止/查询 → 故障恢复 → 启动服务并等它进入运行状态。
 pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
+    if is_windows_arm64() {
+        return Err("Windows ARM64 不支持加载 x64 WinDivert 驱动，无法安装进程分流服务".into());
+    }
     if !valid_owner_sid(owner_sid) {
         return Err(format!("无效的所有者 SID：{owner_sid}"));
     }
@@ -360,8 +388,9 @@ pub fn uninstall() -> Result<(), String> {
     let mgr = manager(ServiceManagerAccess::CONNECT)?;
     let access = ServiceAccess::STOP | ServiceAccess::QUERY_STATUS | ServiceAccess::DELETE;
     if let Some(svc) = open(&mgr, access)? {
-        // 停服失败时保留注册信息和文件，让下一次卸载仍可正常重试。
-        stop_and_wait(&svc)?;
+        if let Err(e) = stop_or_terminate(&svc) {
+            errors.push(e);
+        }
         match svc.delete() {
             Err(e) if os_code(&e) != Some(ERROR_SERVICE_MARKED_FOR_DELETE) => {
                 errors.push(failed("删除服务", e))
@@ -392,7 +421,7 @@ pub fn uninstall() -> Result<(), String> {
 pub fn cleanup() -> Result<(), String> {
     let mgr = manager(ServiceManagerAccess::CONNECT)?;
     if let Some(svc) = open(&mgr, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS)? {
-        stop_and_wait(&svc)?;
+        let _ = stop_or_terminate(&svc);
     }
     cleanup_filters()
 }
@@ -419,6 +448,48 @@ fn open(mgr: &ServiceManager, access: ServiceAccess) -> Result<Option<Service>, 
 /// 停止服务并等到它停下（最多 [`STOP_TIMEOUT`]）。正在启动时等它启动完再停。
 fn stop_and_wait(svc: &Service) -> Result<(), String> {
     stop_target(&mut ServiceStop { svc, processes: Vec::new() }, STOP_TIMEOUT, POLL)
+}
+
+/// 卸载或清理时停止服务：先等待优雅停止，若旧服务进程卡死未响应（例如 ARM64 驱动加载挂死）
+/// 则强制结束该服务进程，确保服务删除与 WFP 过滤器清理能够继续完成。
+fn stop_or_terminate(svc: &Service) -> Result<(), String> {
+    let limit = if is_windows_arm64() {
+        Duration::from_secs(2)
+    } else {
+        STOP_TIMEOUT
+    };
+    if stop_target(&mut ServiceStop { svc, processes: Vec::new() }, limit, POLL).is_ok() {
+        return Ok(());
+    }
+    if let Ok(status) = svc.query_status() {
+        if let Some(pid) = status.process_id.filter(|pid| *pid != 0) {
+            terminate_pid(pid)?;
+        }
+    }
+    let _ = stop_target(
+        &mut ServiceStop { svc, processes: Vec::new() },
+        Duration::from_secs(3),
+        POLL,
+    );
+    Ok(())
+}
+
+fn terminate_pid(pid: u32) -> Result<(), String> {
+    // SAFETY: 仅用于卡死服务的卸载/清理兜底，句柄在本函数内关闭。
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid);
+        if h.is_null() {
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+                return Ok(());
+            }
+            return Err(format!("无法强制结束服务进程 {pid}：{e}"));
+        }
+        let _ = TerminateProcess(h, 1);
+        let _ = WaitForSingleObject(h, 3000);
+        CloseHandle(h);
+        Ok(())
+    }
 }
 
 /// SCM 的 Stopped 早于服务 EXE 完全退出：持有原进程句柄，避免 PID 复用影响等待结果。
@@ -879,5 +950,17 @@ mod tests {
         // 生成的 SDDL 能被系统解析
         SecurityDescriptor::from_sddl(&service_sddl(old)).unwrap();
         SecurityDescriptor::from_sddl(&sddl).unwrap();
+    }
+
+    #[test]
+    fn arm64_detection_matches_current_host() {
+        #[cfg(target_arch = "x86_64")]
+        if !std::env::var("PROCESSOR_IDENTIFIER")
+            .unwrap_or_default()
+            .to_ascii_uppercase()
+            .contains("ARM")
+        {
+            assert!(!is_windows_arm64());
+        }
     }
 }

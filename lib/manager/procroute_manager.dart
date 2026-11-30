@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,29 +28,48 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
     }
     ref.listenManual(processRoutingSettingProvider, (prev, next) {
       if (prev != next) {
-        _resyncTimers();
-        unawaited(
-          ref
-              .read(procRouteActionProvider.notifier)
-              .syncNow(fetchFlows: next.enabled),
-        );
+        if (system.usesWinDivertProcessRouting) {
+          _resyncTimers();
+          unawaited(
+            ref
+                .read(procRouteActionProvider.notifier)
+                .syncNow(fetchFlows: next.enabled),
+          );
+        } else if (system.usesTunProcessRouting) {
+          unawaited(
+            ref.read(procRouteActionProvider.notifier).applyTunProcessRouting(),
+          );
+        }
       }
     });
     ref.listenManual(listenerYamlPlanProvider, (prev, next) {
-      if (prev != next && ref.read(processRoutingSettingProvider).enabled) {
+      if (prev != next &&
+          system.usesWinDivertProcessRouting &&
+          ref.read(processRoutingSettingProvider).enabled) {
         unawaited(
           ref.read(procRouteActionProvider.notifier).syncNow(fetchFlows: true),
         );
       }
     });
+    ref.listenManual(
+      patchClashConfigProvider.select((state) => state.tun.enable),
+      (prev, next) {
+        if (prev != next && system.usesTunProcessRouting) {
+          unawaited(ref.read(procRouteActionProvider.notifier).syncNow());
+        }
+      },
+    );
     ref.listenManual(isStartProvider, (prev, next) {
       if (prev != next) {
-        if (ref.read(processRoutingSettingProvider).enabled) {
+        if (system.usesWinDivertProcessRouting &&
+            ref.read(processRoutingSettingProvider).enabled) {
           unawaited(
             ref
                 .read(procRouteActionProvider.notifier)
                 .syncNow(fetchFlows: true),
           );
+        } else if (system.usesTunProcessRouting) {
+          unawaited(ref.read(procRouteActionProvider.notifier).syncNow());
         }
         if (next) {
           unawaited(
@@ -68,8 +88,21 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
       if (!mounted) {
         return;
       }
+      if (!system.supportsProcessRouting) {
+        if (ref.read(processRoutingSettingProvider).enabled) {
+          ref
+              .read(processRoutingSettingProvider.notifier)
+              .update((state) => state.copyWith(enabled: false));
+        }
+        ref.read(procRouteSnapshotProvider.notifier).value = ProcSyncSnapshot(
+          component: system.isWindowsArm64 ? 'unsupportedArm64' : 'unsupported',
+        );
+        return;
+      }
       _resyncTimers();
-      if (ref.read(processRoutingSettingProvider).enabled) {
+      if (system.usesTunProcessRouting) {
+        unawaited(ref.read(procRouteActionProvider.notifier).syncNow());
+      } else if (ref.read(processRoutingSettingProvider).enabled) {
         unawaited(
           ref.read(procRouteActionProvider.notifier).syncNow(fetchFlows: true),
         );
@@ -81,24 +114,33 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
     _resyncTimers();
     final action = ref.read(procRouteActionProvider.notifier);
     if (page == PageLabel.processRouting) {
-      unawaited(action.refreshRunningProcesses());
-      unawaited(action.syncNow(fetchFlows: true));
+      if (system.supportsProcessRouting) {
+        unawaited(action.refreshRunningProcesses());
+        unawaited(action.syncNow(fetchFlows: true));
+      }
     } else if (page == PageLabel.aiApps) {
       unawaited(action.refreshAiAppsDetection());
-      unawaited(action.syncNow(fetchFlows: true));
+      if (system.supportsProcessRouting) {
+        unawaited(action.syncNow(fetchFlows: true));
+      }
     } else if (page == PageLabel.listeners) {
       unawaited(action.refreshListenerStats());
     }
   }
 
   void _resyncTimers() {
-    if (!system.isWindows || !mounted) {
+    if (!system.supportsProcessRouting || !mounted) {
+      _syncTimer?.cancel();
+      _syncTimer = null;
+      _aiAppsTimer?.cancel();
+      _aiAppsTimer = null;
       return;
     }
     final visible = ref.read(appVisibleProvider);
     final page = ref.read(currentPageLabelProvider);
     final enabled = ref.read(processRoutingSettingProvider).enabled;
     final needProcPoll =
+        system.usesWinDivertProcessRouting &&
         visible &&
         (enabled ||
             page == PageLabel.processRouting ||

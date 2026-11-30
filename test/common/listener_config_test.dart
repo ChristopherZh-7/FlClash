@@ -561,5 +561,84 @@ void main() {
         expect(safeParsed['listeners'], isEmpty);
       },
     );
+
+    test(
+      'buildTunProcessRules emits Path before Name, supports listener SUB-RULE and parentheses fallback',
+      () {
+        const listeners = [
+          CustomListener(
+            id: 'l1',
+            name: 'Split',
+            port: 7881,
+            targetMode: ListenerTargetMode.proxyWithBypass,
+            targetProxy: 'SG 01',
+          ),
+        ];
+        const routing = ProcessRoutingConfig(
+          enabled: true,
+          rules: [
+            ProcessRule(
+              id: 'r_name',
+              name: 'ChatGPT',
+              processes: [
+                ProcessEntry(
+                  pattern: 'ChatGPT.exe',
+                  kind: ProcessMatchKind.name,
+                ),
+              ],
+              targetKind: ProcessTargetKind.listener,
+              targetValue: 'l1',
+            ),
+            ProcessRule(
+              id: 'r_path_paren',
+              name: 'Legacy',
+              processes: [
+                ProcessEntry(
+                  pattern: r'C:\Program Files (x86)\Legacy\app.exe',
+                  kind: ProcessMatchKind.path,
+                ),
+              ],
+              targetKind: ProcessTargetKind.listener,
+              targetValue: 'l1',
+            ),
+            ProcessRule(
+              id: 'r_block',
+              name: 'Telemetry',
+              processes: [
+                ProcessEntry(
+                  pattern: 'telemetry.exe',
+                  kind: ProcessMatchKind.name,
+                ),
+              ],
+              targetKind: ProcessTargetKind.block,
+            ),
+            ProcessRule(
+              id: 'r_direct',
+              name: 'LocalTool',
+              processes: [
+                ProcessEntry(
+                  pattern: r'D:\Tools\sync.exe',
+                  kind: ProcessMatchKind.path,
+                ),
+              ],
+              targetKind: ProcessTargetKind.direct,
+            ),
+          ],
+        );
+
+        final rules = buildTunProcessRules(
+          processRouting: routing,
+          customListeners: listeners,
+          validOutbounds: const {'SG 01'},
+          availableSubRules: {'__fl_listener_l1'},
+        );
+        expect(rules, [
+          r'PROCESS-PATH,C:\Program Files (x86)\Legacy\app.exe,SG 01',
+          r'PROCESS-PATH,D:\Tools\sync.exe,DIRECT',
+          'SUB-RULE,(PROCESS-NAME,ChatGPT.exe),__fl_listener_l1',
+          'PROCESS-NAME,telemetry.exe,REJECT',
+        ]);
+      },
+    );
   });
 }

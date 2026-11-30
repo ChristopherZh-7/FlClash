@@ -943,4 +943,144 @@ void main() {
       expect(find.text('github.com/ChristopherZh-7/FlClash'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Windows ARM64 disables process routing polling, turns off stale enabled state, and shows uninstall banner',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      system.debugWindowsArm64Override = true;
+      addTearDown(() => system.debugWindowsArm64Override = null);
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+
+      container.read(processRoutingSettingProvider.notifier).value =
+          const ProcessRoutingConfig(enabled: true);
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: const ProcRouteManager(child: ProcessRoutingView()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(container.read(processRoutingSettingProvider).enabled, isFalse);
+      expect(bridge.syncCalls, 0);
+      expect(
+        find.text(currentAppLocalizations.procArm64Unsupported),
+        findsOneWidget,
+      );
+      expect(
+        find.text(currentAppLocalizations.procArm64UnsupportedDesc),
+        findsOneWidget,
+      );
+      expect(
+        find.text(currentAppLocalizations.procUninstallService),
+        findsOneWidget,
+      );
+      expect(find.text(currentAppLocalizations.procMasterSwitch), findsNothing);
+      expect(find.text(currentAppLocalizations.procAddRule), findsNothing);
+
+      final aiContainer = ProviderContainer(
+        overrides: [
+          procRouteBridgeProvider.overrideWithValue(bridge),
+          aiAppsCatalogProvider.overrideWith(
+            (ref) async => const [
+              AiAppCatalogEntry(
+                id: 'chatgpt',
+                name: 'ChatGPT',
+                icon: '',
+                downloadUrl: 'https://chatgpt.com',
+                testUrl: 'https://chatgpt.com',
+                processes: ['ChatGPT.exe'],
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(aiContainer.dispose);
+      aiContainer
+          .read(appSettingProvider.notifier)
+          .update((s) => s.copyWith(locale: 'zh'));
+      await tester.pumpWidget(
+        _buildApp(
+          container: aiContainer,
+          navKey: GlobalKey<NavigatorState>(),
+          home: const ProcRouteManager(child: AiAppsView()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(bridge.syncCalls, 0);
+      expect(
+        find.text(currentAppLocalizations.procArm64Unsupported),
+        findsOneWidget,
+      );
+      final switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
+      expect(switches, isNotEmpty);
+      for (final widget in switches) {
+        expect(widget.onChanged, isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'Native Windows ARM64 enables process routing UI with TUN banner and zero pipe calls',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      system.debugWindowsArm64Override = true;
+      system.debugNativeWindowsArm64Override = true;
+      addTearDown(() {
+        system.debugWindowsArm64Override = null;
+        system.debugNativeWindowsArm64Override = null;
+      });
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: GlobalKey<NavigatorState>(),
+          home: const ProcRouteManager(child: ProcessRoutingView()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(bridge.syncCalls, 0);
+      expect(
+        find.text(currentAppLocalizations.procMasterSwitch),
+        findsOneWidget,
+      );
+      expect(
+        find.text(currentAppLocalizations.procArm64TunRequired),
+        findsOneWidget,
+      );
+      expect(find.text(currentAppLocalizations.procEnableTun), findsOneWidget);
+
+      // Once TUN is enabled while Core is running, the warning banner hides cleanly.
+      container
+          .read(patchClashConfigProvider.notifier)
+          .update((s) => s.copyWith.tun(enable: true));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(currentAppLocalizations.procArm64TunRequired),
+        findsNothing,
+      );
+      expect(bridge.syncCalls, 0);
+    },
+  );
 }

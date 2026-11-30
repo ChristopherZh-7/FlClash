@@ -7494,6 +7494,42 @@ abstract class AppLocalizations {
   /// **'Process routing and AI app auto-detection are only available on Windows.'**
   String get procWindowsOnly;
 
+  /// No description provided for @procArm64Unsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Process routing requires the Windows ARM64 build.'**
+  String get procArm64Unsupported;
+
+  /// No description provided for @procArm64UnsupportedDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'This x64 build cannot load x64 kernel drivers on Windows ARM64. Install the Windows ARM64 build for native TUN & process routing, or use System Proxy / Listeners.'**
+  String get procArm64UnsupportedDesc;
+
+  /// No description provided for @procArm64TunRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable TUN for ARM64 process routing.'**
+  String get procArm64TunRequired;
+
+  /// No description provided for @procArm64TunRequiredDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows ARM64 routes apps natively via Wintun TUN without WinDivert.'**
+  String get procArm64TunRequiredDesc;
+
+  /// No description provided for @procArm64TunRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'ARM64 native TUN process routing is active.'**
+  String get procArm64TunRunning;
+
+  /// No description provided for @procEnableTun.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable TUN'**
+  String get procEnableTun;
+
   /// No description provided for @listenerDefaultName.
   ///
   /// In en, this message translates to:

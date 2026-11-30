@@ -576,7 +576,9 @@ class SetupAction extends _$SetupAction {
       profilesDir: directory,
     );
     final customListeners = ref.read(customListenersProvider);
-    final processRouting = ref.read(processRoutingSettingProvider);
+    final processRouting = system.supportsProcessRouting
+        ? ref.read(processRoutingSettingProvider)
+        : defaultProcessRoutingConfig;
     final hasCustomExit =
         setupState.addedRules.any((rule) => rule.customExit) ||
         setupState.mitmModules.isNotEmpty ||

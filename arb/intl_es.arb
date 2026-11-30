@@ -1230,6 +1230,12 @@
   "procProcesses": "Processes",
   "procDeleteConfirm": "Delete process rule \"{name}\"?",
   "procWindowsOnly": "Process routing and AI app auto-detection are only available on Windows.",
+  "procArm64Unsupported": "Process routing requires the Windows ARM64 build.",
+  "procArm64UnsupportedDesc": "This x64 build cannot load x64 kernel drivers on Windows ARM64. Install the Windows ARM64 build for native TUN & process routing, or use System Proxy / Listeners.",
+  "procArm64TunRequired": "Enable TUN for ARM64 process routing.",
+  "procArm64TunRequiredDesc": "Windows ARM64 routes apps natively via Wintun TUN without WinDivert.",
+  "procArm64TunRunning": "ARM64 native TUN process routing is active.",
+  "procEnableTun": "Enable TUN",
   "listenerDefaultName": "Escucha predeterminada",
   "listenerSummary": "{port} · {count} entradas"
 }
