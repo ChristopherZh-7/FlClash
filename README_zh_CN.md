@@ -70,7 +70,7 @@
 在 PowerShell 中校验 SHA256：
 
 ```powershell
-Get-FileHash .\FlClash-v0.1-windows-x64-setup.exe, .\FlClash-v0.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\FlClash-v0.2-windows-x64-setup.exe, .\FlClash-v0.2-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 直接运行 `setup.exe` 安装，或将便携包解压到任意有写入权限的目录（如 `D:\Tools\FlClash`）双击 `FlClash.exe` 即可运行。

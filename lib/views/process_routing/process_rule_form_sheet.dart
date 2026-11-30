@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../listeners/proxy_picker_sheet.dart';
+import 'process_entry_badge.dart';
 
 class ProcessRuleFormSheet extends ConsumerStatefulWidget {
   final ProcessRule? initial;
@@ -40,6 +41,10 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
     _nameController = TextEditingController(text: initial?.name ?? '');
     _patternController = TextEditingController();
     _processes = [...?initial?.processes];
+    if (_processes.isNotEmpty &&
+        _processes.every((item) => item.kind == ProcessMatchKind.path)) {
+      _entryKind = ProcessMatchKind.path;
+    }
     _targetKind = initial?.targetKind ?? ProcessTargetKind.defaultProxy;
     _targetValue = initial?.targetValue;
     _onFault = initial?.onFault ?? ProcessFaultPolicy.direct;
@@ -54,15 +59,25 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
     super.dispose();
   }
 
-  void _addEntry(ProcessEntry entry) {
+  String _localizedEntryError(ProcessEntry entry) {
+    final appLocalizations = context.appLocalizations;
+    if (entry.pattern.trim().isEmpty) {
+      return appLocalizations.procErrEmptyPattern;
+    }
+    return entry.kind == ProcessMatchKind.path
+        ? appLocalizations.procErrInvalidPath
+        : appLocalizations.procErrInvalidName;
+  }
+
+  bool _addEntry(ProcessEntry entry) {
     final normalized = ProcessEntry(
       pattern: normalizeProcessPattern(entry.pattern),
       kind: entry.kind,
     );
     final err = validateProcessEntry(normalized);
     if (err != null) {
-      setState(() => _error = err);
-      return;
+      setState(() => _error = _localizedEntryError(normalized));
+      return false;
     }
     final duplicate = _processes.any(
       (item) =>
@@ -70,7 +85,8 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
           item.pattern.toLowerCase() == normalized.pattern.toLowerCase(),
     );
     if (duplicate) {
-      return;
+      setState(() => _error = context.appLocalizations.procErrDuplicate);
+      return false;
     }
     setState(() {
       _processes = [..._processes, normalized];
@@ -83,23 +99,40 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
       }
       _error = null;
     });
+    return true;
   }
 
-  void _addManual() {
-    final raw = _patternController.text.trim();
-    if (raw.isEmpty) {
-      return;
+  bool _addManual({bool warnIfEmpty = false}) {
+    final cleaned = normalizeProcessPattern(_patternController.text);
+    if (cleaned.isEmpty) {
+      if (warnIfEmpty) {
+        setState(() => _error = context.appLocalizations.procErrEmptyPattern);
+      }
+      return false;
     }
-    final inferredKind = isProcessNamePattern(raw)
-        ? ProcessMatchKind.name
-        : ProcessMatchKind.path;
-    final kind = _entryKind == ProcessMatchKind.path
-        ? ProcessMatchKind.path
-        : inferredKind;
-    _addEntry(ProcessEntry(pattern: raw, kind: kind));
-    if (_error == null) {
+    var kind = _entryKind;
+    if (kind == ProcessMatchKind.name && !isProcessNamePattern(cleaned)) {
+      kind = ProcessMatchKind.path;
+      setState(() => _entryKind = ProcessMatchKind.path);
+    }
+    final pattern = normalizeProcessInput(cleaned, kind);
+    final added = _addEntry(ProcessEntry(pattern: pattern, kind: kind));
+    if (added) {
       _patternController.clear();
     }
+    return added;
+  }
+
+  Future<void> _browseExeFile() async {
+    final appLocalizations = context.appLocalizations;
+    final path = await picker.pickerExePath(
+      dialogTitle: appLocalizations.procMatchByPath,
+    );
+    if (path == null || path.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() => _entryKind = ProcessMatchKind.path);
+    _addEntry(ProcessEntry(pattern: path, kind: ProcessMatchKind.path));
   }
 
   Future<void> _pickRunningProcess() async {
@@ -108,9 +141,10 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
     );
     final picked = await showNestedSheet<ProcessEntry>(
       context,
-      builder: (_) => const _RunningProcessPickerSheet(),
+      builder: (_) => _RunningProcessPickerSheet(initialKind: _entryKind),
     );
     if (picked != null && mounted) {
+      setState(() => _entryKind = picked.kind);
       _addEntry(picked);
     }
   }
@@ -130,23 +164,35 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
   }
 
   void _save() {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) {
-      setState(() => _error = 'Rule name cannot be empty');
-      return;
+    final appLocalizations = context.appLocalizations;
+    if (_patternController.text.trim().isNotEmpty) {
+      final committed = _addManual();
+      if (!committed) {
+        return;
+      }
     }
     if (_processes.isEmpty) {
-      setState(() => _error = 'Add at least one process');
+      setState(() => _error = appLocalizations.procErrNoProcesses);
+      return;
+    }
+    var name = _nameController.text.trim();
+    if (name.isEmpty) {
+      final base = basenameOfWindowsPath(_processes.first.pattern);
+      name = base.replaceFirst(RegExp(r'\.exe$', caseSensitive: false), '');
+      _nameController.text = name;
+    }
+    if (name.isEmpty) {
+      setState(() => _error = appLocalizations.procErrRuleNameEmpty);
       return;
     }
     if (_targetKind == ProcessTargetKind.proxy &&
         (_targetValue == null || _targetValue!.isEmpty)) {
-      setState(() => _error = 'Select a proxy or group');
+      setState(() => _error = appLocalizations.procErrSelectProxy);
       return;
     }
     if (_targetKind == ProcessTargetKind.listener &&
         (_targetValue == null || _targetValue!.isEmpty)) {
-      setState(() => _error = 'Select a custom listener');
+      setState(() => _error = appLocalizations.procErrSelectListener);
       return;
     }
 
@@ -177,6 +223,7 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
       ref.watch(customListenersProvider),
     );
     final isEditing = widget.initial != null;
+    final isPathMode = _entryKind == ProcessMatchKind.path;
 
     return Scaffold(
       title: isEditing
@@ -266,7 +313,10 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
                       (ProcessMatchKind.name, appLocalizations.procMatchByName),
                       (ProcessMatchKind.path, appLocalizations.procMatchByPath),
                     ],
-                    onChanged: (value) => setState(() => _entryKind = value),
+                    onChanged: (value) => setState(() {
+                      _entryKind = value;
+                      _error = null;
+                    }),
                   ),
                   Row(
                     spacing: 8,
@@ -275,36 +325,54 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
                         child: TextField(
                           controller: _patternController,
                           autocorrect: false,
-                          onSubmitted: (_) => _addManual(),
+                          onSubmitted: (_) => _addManual(warnIfEmpty: true),
                           decoration: InputDecoration(
-                            hintText: appLocalizations.procManualHint,
+                            hintText: isPathMode
+                                ? appLocalizations.procManualHintPath
+                                : appLocalizations.procManualHintName,
                           ),
                         ),
                       ),
+                      if (isPathMode)
+                        OutlinedButton.icon(
+                          onPressed: () => unawaited(_browseExeFile()),
+                          icon: const GlyphIcon(AppGlyphs.importFile, size: 16),
+                          label: Text(appLocalizations.procBrowseExe),
+                        ),
                       FilledButton(
-                        onPressed: _addManual,
+                        onPressed: () => _addManual(warnIfEmpty: true),
                         child: Text(appLocalizations.add),
                       ),
                     ],
                   ),
-                  if (_processes.isNotEmpty)
-                    Wrap(
+                  if (_processes.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        appLocalizations.procSelectedCount(_processes.length),
+                        style: AppTextStyle.caption1
+                            .of(context, emphasized: true)
+                            .copyWith(color: colorScheme.onSurfaceVariant),
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 8,
-                      runSpacing: 8,
                       children: [
                         for (var i = 0; i < _processes.length; i++)
-                          Chip(
-                            label:
-                                '[${_processes[i].kind == ProcessMatchKind.path ? appLocalizations.procMatchByPath : appLocalizations.procMatchByName}] ${_processes[i].pattern}',
+                          ProcessEntryTile(
+                            entry: _processes[i],
                             onDeleted: () => setState(() {
                               _processes = [
                                 for (var j = 0; j < _processes.length; j++)
                                   if (j != i) _processes[j],
                               ];
+                              _error = null;
                             }),
                           ),
                       ],
                     ),
+                  ],
                 ],
               ),
               Column(
@@ -488,7 +556,9 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
 }
 
 class _RunningProcessPickerSheet extends ConsumerStatefulWidget {
-  const _RunningProcessPickerSheet();
+  final ProcessMatchKind initialKind;
+
+  const _RunningProcessPickerSheet({this.initialKind = ProcessMatchKind.name});
 
   @override
   ConsumerState<_RunningProcessPickerSheet> createState() =>
@@ -499,18 +569,37 @@ class _RunningProcessPickerSheetState
     extends ConsumerState<_RunningProcessPickerSheet> {
   late final ScrollController _scrollController;
   String _query = '';
-  ProcessMatchKind _matchKind = ProcessMatchKind.name;
+  late ProcessMatchKind _matchKind;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _scrollController = sheetScrollController(context);
+    _matchKind = widget.initialKind;
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _selectProcess(RunningProcess item) {
+    if (_matchKind == ProcessMatchKind.path) {
+      final path = normalizeProcessPattern(item.exePath);
+      if (validateExePath(path) != null) {
+        setState(() => _error = context.appLocalizations.procErrNoExePath);
+        return;
+      }
+      Navigator.of(
+        context,
+      ).pop(ProcessEntry(pattern: path, kind: ProcessMatchKind.path));
+      return;
+    }
+    Navigator.of(
+      context,
+    ).pop(ProcessEntry(pattern: item.name, kind: ProcessMatchKind.name));
   }
 
   @override
@@ -526,6 +615,7 @@ class _RunningProcessPickerSheetState
             p.exePath.toLowerCase().contains(query))
           p,
     ];
+    final isPathMode = _matchKind == ProcessMatchKind.path;
 
     return Scaffold(
       title: appLocalizations.procPickRunning,
@@ -553,13 +643,41 @@ class _RunningProcessPickerSheetState
                 16,
                 10,
               ),
-              child: SegmentedControl<ProcessMatchKind>(
-                value: _matchKind,
-                segments: [
-                  (ProcessMatchKind.name, appLocalizations.procMatchByName),
-                  (ProcessMatchKind.path, appLocalizations.procMatchByPath),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  SegmentedControl<ProcessMatchKind>(
+                    value: _matchKind,
+                    segments: [
+                      (ProcessMatchKind.name, appLocalizations.procMatchByName),
+                      (ProcessMatchKind.path, appLocalizations.procMatchByPath),
+                    ],
+                    onChanged: (value) => setState(() {
+                      _matchKind = value;
+                      _error = null;
+                    }),
+                  ),
+                  if (_error != null)
+                    DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: colorScheme.errorContainer,
+                        shape: AppShape.lg,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          _error!,
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(color: colorScheme.onErrorContainer),
+                        ),
+                      ),
+                    ),
                 ],
-                onChanged: (value) => setState(() => _matchKind = value),
               ),
             ),
             Expanded(
@@ -585,49 +703,70 @@ class _RunningProcessPickerSheetState
                       ),
                       itemBuilder: (_, index) {
                         final item = filtered[index];
+                        final hasValidPath =
+                            validateExePath(item.exePath) == null;
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Card(
                             radius: AppCorner.lg,
-                            onPressed: () => Navigator.of(context).pop(
-                              ProcessEntry(
-                                pattern: _matchKind == ProcessMatchKind.path
-                                    ? item.exePath
-                                    : item.name,
-                                kind: _matchKind,
-                              ),
-                            ),
+                            onPressed: () => _selectProcess(item),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
                               vertical: 10,
                             ),
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 2,
-                                children: [
-                                  Text(
-                                    item.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyle.body.of(
-                                      context,
-                                      emphasized: true,
-                                    ),
+                            child: Row(
+                              spacing: 10,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    spacing: 3,
+                                    children: [
+                                      Text(
+                                        item.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTextStyle.body
+                                            .of(
+                                              context,
+                                              emphasized: !isPathMode,
+                                            )
+                                            .copyWith(
+                                              color: !isPathMode
+                                                  ? colorScheme.primary
+                                                  : colorScheme.onSurface,
+                                            ),
+                                      ),
+                                      Text(
+                                        item.exePath.isNotEmpty
+                                            ? item.exePath
+                                            : '—',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTextStyle.caption1
+                                            .of(
+                                              context,
+                                              emphasized:
+                                                  isPathMode && hasValidPath,
+                                            )
+                                            .copyWith(
+                                              color: isPathMode
+                                                  ? (hasValidPath
+                                                        ? colorScheme.tertiary
+                                                        : colorScheme.error)
+                                                  : colorScheme
+                                                        .onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    item.exePath,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyle.caption1
-                                        .of(context)
-                                        .copyWith(
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
-                                  ),
-                                ],
-                              ),
+                                ),
+                                ProcessMatchBadge(
+                                  kind: _matchKind,
+                                  compact: true,
+                                ),
+                              ],
                             ),
                           ),
                         );

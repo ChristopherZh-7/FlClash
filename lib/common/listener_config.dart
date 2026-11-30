@@ -74,7 +74,28 @@ String ruleIdOfSpec(String specId) {
   return idx < 0 ? specId : specId.substring(0, idx);
 }
 
-String normalizeProcessPattern(String raw) => raw.trim().replaceAll('/', r'\');
+String normalizeProcessPattern(String raw) {
+  var value = raw.trim();
+  while (value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) ||
+          (value.startsWith("'") && value.endsWith("'")))) {
+    value = value.substring(1, value.length - 1).trim();
+  }
+  return value.replaceAll('/', r'\');
+}
+
+String normalizeProcessInput(String raw, ProcessMatchKind kind) {
+  final normalized = normalizeProcessPattern(raw);
+  if (normalized.isEmpty) {
+    return normalized;
+  }
+  if (kind == ProcessMatchKind.name &&
+      isProcessNamePattern(normalized) &&
+      !normalized.contains('.')) {
+    return '$normalized.exe';
+  }
+  return normalized;
+}
 
 bool isProcessNamePattern(String value) =>
     !value.contains(r'\') && !value.contains('/') && !value.contains(':');
@@ -288,6 +309,8 @@ ListenerYamlPlan buildListenerYamlPlan({
           entry['rule'] = subName;
           subRules[subName] = [
             ...customRules,
+            'GEOSITE,private,DIRECT',
+            if (item.bypassCn) 'GEOSITE,cn,DIRECT',
             'GEOIP,private,DIRECT,no-resolve',
             if (item.bypassCn) 'GEOIP,CN,DIRECT,no-resolve',
             'MATCH,$targetProxy',

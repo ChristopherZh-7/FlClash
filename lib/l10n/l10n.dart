@@ -7296,6 +7296,84 @@ abstract class AppLocalizations {
   /// **'e.g. Code.exe or C:\\Path\\App.exe'**
   String get procManualHint;
 
+  /// No description provided for @procManualHintName.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. WhatsApp.exe or Code.exe'**
+  String get procManualHintName;
+
+  /// No description provided for @procManualHintPath.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. C:\\Program Files\\App\\App.exe'**
+  String get procManualHintPath;
+
+  /// No description provided for @procBrowseExe.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse'**
+  String get procBrowseExe;
+
+  /// No description provided for @procSelectedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Added ({count})'**
+  String procSelectedCount(int count);
+
+  /// No description provided for @procErrRuleNameEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule name cannot be empty'**
+  String get procErrRuleNameEmpty;
+
+  /// No description provided for @procErrNoProcesses.
+  ///
+  /// In en, this message translates to:
+  /// **'Add at least one process'**
+  String get procErrNoProcesses;
+
+  /// No description provided for @procErrSelectProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a proxy or group'**
+  String get procErrSelectProxy;
+
+  /// No description provided for @procErrSelectListener.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a custom listener'**
+  String get procErrSelectListener;
+
+  /// No description provided for @procErrEmptyPattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Process name or path cannot be empty'**
+  String get procErrEmptyPattern;
+
+  /// No description provided for @procErrInvalidName.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid process name (e.g. Code.exe)'**
+  String get procErrInvalidName;
+
+  /// No description provided for @procErrInvalidPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid local .exe path (e.g. C:\\Path\\App.exe)'**
+  String get procErrInvalidPath;
+
+  /// No description provided for @procErrDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'This process entry is already added'**
+  String get procErrDuplicate;
+
+  /// No description provided for @procErrNoExePath.
+  ///
+  /// In en, this message translates to:
+  /// **'No accessible path for this running process; use By Name instead'**
+  String get procErrNoExePath;
+
   /// No description provided for @procLearnedPaths.
   ///
   /// In en, this message translates to:

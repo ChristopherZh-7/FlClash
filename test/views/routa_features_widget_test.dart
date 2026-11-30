@@ -10,6 +10,8 @@ import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status.dart';
 import 'package:fl_clash/views/listeners/proxy_picker_sheet.dart';
+import 'package:fl_clash/views/process_routing/process_entry_badge.dart';
+import 'package:fl_clash/views/process_routing/process_rule_form_sheet.dart';
 import 'package:fl_clash/views/process_routing/service_status_banner.dart';
 import 'package:fl_clash/views/views.dart';
 import 'package:flutter/widgets.dart';
@@ -777,6 +779,108 @@ void main() {
 
       navKey.currentState?.pop();
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'ProcessRuleFormSheet By Name / By Path modes stay synced with picker, browse button, and clear badges',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => showNestedSheet<bool>(
+                  context,
+                  builder: (_) => const ProcessRuleFormSheet(),
+                ),
+                child: const Text('open rule form'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('open rule form'));
+      await tester.pumpAndSettle();
+
+      // Default mode is By Name: Browse button hidden, Name hint shown.
+      expect(find.text(currentAppLocalizations.procBrowseExe), findsNothing);
+      expect(
+        find.text(currentAppLocalizations.procManualHintName),
+        findsOneWidget,
+      );
+
+      // Bare name without .exe auto-appends .exe and renders a ProcessEntryTile with badge.
+      final textFields = find.byType(TextField);
+      await tester.enterText(textFields.at(1), 'WhatsApp');
+      await tester.tap(find.text(currentAppLocalizations.add));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ProcessEntryTile), findsOneWidget);
+      expect(find.byType(ProcessMatchBadge), findsOneWidget);
+      expect(find.text('WhatsApp.exe'), findsOneWidget);
+
+      // Switch to By Path: Browse button appears, Path hint shown.
+      await tester.tap(find.text(currentAppLocalizations.procMatchByPath));
+      await tester.pumpAndSettle();
+      expect(find.text(currentAppLocalizations.procBrowseExe), findsOneWidget);
+      expect(
+        find.text(currentAppLocalizations.procManualHintPath),
+        findsOneWidget,
+      );
+
+      // Open Running Process picker while By Path is selected -> preserves By Path mode!
+      await tester.tap(find.text(currentAppLocalizations.procPickRunning));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Antigravity.exe').last);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ProcessEntryTile), findsNWidgets(2));
+      expect(find.text(r'C:\Apps\Antigravity.exe'), findsOneWidget);
+
+      // Pending quoted path in input box auto-commits on Save.
+      await tester.enterText(textFields.at(1), r'"D:\Tools\Custom.exe"');
+      await tester.tap(find.text(currentAppLocalizations.save));
+      await tester.pumpAndSettle();
+
+      final savedRules = container.read(processRoutingSettingProvider).rules;
+      expect(savedRules, hasLength(1));
+      expect(savedRules.single.processes, hasLength(3));
+      expect(
+        savedRules.single.processes[0],
+        const ProcessEntry(
+          pattern: 'WhatsApp.exe',
+          kind: ProcessMatchKind.name,
+        ),
+      );
+      expect(
+        savedRules.single.processes[1],
+        const ProcessEntry(
+          pattern: r'C:\Apps\Antigravity.exe',
+          kind: ProcessMatchKind.path,
+        ),
+      );
+      expect(
+        savedRules.single.processes[2],
+        const ProcessEntry(
+          pattern: r'D:\Tools\Custom.exe',
+          kind: ProcessMatchKind.path,
+        ),
+      );
     },
   );
 }

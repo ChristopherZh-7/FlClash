@@ -163,10 +163,12 @@ func applyConfig(params *SetupParams) error {
 		cfg = fallback
 	}
 
+	prevConfig := currentConfig
 	currentConfig = cfg
 	hub.ApplyConfig(cfg)
 	patchSelectGroup(params.SelectedMap)
 	updateListeners(cfg)
+	closeConnectionsForInbounds(changedListenerInbounds(prevConfig, cfg))
 	// After the listeners: a probe sent while the TUN is rebuilt carries the
 	// older epoch, and its failure goes with it.
 	bumpRouteEpoch()

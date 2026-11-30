@@ -1334,6 +1334,24 @@
   "procPickRunning": "Pick Running Process",
   "procManualInput": "Add Process Manually",
   "procManualHint": "e.g. Code.exe or C:\\Path\\App.exe",
+  "procManualHintName": "e.g. WhatsApp.exe or Code.exe",
+  "procManualHintPath": "e.g. C:\\Program Files\\App\\App.exe",
+  "procBrowseExe": "Browse",
+  "procSelectedCount": "Added ({count})",
+  "@procSelectedCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "procErrRuleNameEmpty": "Rule name cannot be empty",
+  "procErrNoProcesses": "Add at least one process",
+  "procErrSelectProxy": "Select a proxy or group",
+  "procErrSelectListener": "Select a custom listener",
+  "procErrEmptyPattern": "Process name or path cannot be empty",
+  "procErrInvalidName": "Enter a valid process name (e.g. Code.exe)",
+  "procErrInvalidPath": "Enter a valid local .exe path (e.g. C:\\Path\\App.exe)",
+  "procErrDuplicate": "This process entry is already added",
+  "procErrNoExePath": "No accessible path for this running process; use By Name instead",
   "procLearnedPaths": "Learned Paths",
   "procTarget": "Route Target",
   "procTargetDefault": "Default FlClash Proxy",

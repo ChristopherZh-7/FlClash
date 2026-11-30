@@ -70,7 +70,7 @@ Get the latest build from [GitHub Releases](https://github.com/ChristopherZh-7/F
 Verify downloads in PowerShell:
 
 ```powershell
-Get-FileHash .\FlClash-v0.1-windows-x64-setup.exe, .\FlClash-v0.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\FlClash-v0.2-windows-x64-setup.exe, .\FlClash-v0.2-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 Run the installer (`setup.exe`), or unzip the portable archive to any writable directory (for example `D:\Tools\FlClash`) and run `FlClash.exe`.

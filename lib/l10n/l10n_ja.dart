@@ -3969,6 +3969,49 @@ class AppLocalizationsJa extends AppLocalizations {
   String get procManualHint => 'e.g. Code.exe or C:\\Path\\App.exe';
 
   @override
+  String get procManualHintName => 'e.g. WhatsApp.exe or Code.exe';
+
+  @override
+  String get procManualHintPath => 'e.g. C:\\Program Files\\App\\App.exe';
+
+  @override
+  String get procBrowseExe => 'Browse';
+
+  @override
+  String procSelectedCount(int count) {
+    return 'Added ($count)';
+  }
+
+  @override
+  String get procErrRuleNameEmpty => 'Rule name cannot be empty';
+
+  @override
+  String get procErrNoProcesses => 'Add at least one process';
+
+  @override
+  String get procErrSelectProxy => 'Select a proxy or group';
+
+  @override
+  String get procErrSelectListener => 'Select a custom listener';
+
+  @override
+  String get procErrEmptyPattern => 'Process name or path cannot be empty';
+
+  @override
+  String get procErrInvalidName => 'Enter a valid process name (e.g. Code.exe)';
+
+  @override
+  String get procErrInvalidPath =>
+      'Enter a valid local .exe path (e.g. C:\\Path\\App.exe)';
+
+  @override
+  String get procErrDuplicate => 'This process entry is already added';
+
+  @override
+  String get procErrNoExePath =>
+      'No accessible path for this running process; use By Name instead';
+
+  @override
   String get procLearnedPaths => 'Learned Paths';
 
   @override

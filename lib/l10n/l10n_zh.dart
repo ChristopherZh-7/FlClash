@@ -3915,6 +3915,47 @@ class AppLocalizationsZh extends AppLocalizations {
   String get procManualHint => '例如 Code.exe 或 C:\\Path\\App.exe';
 
   @override
+  String get procManualHintName => '例如 WhatsApp.exe 或 Code.exe';
+
+  @override
+  String get procManualHintPath => '例如 C:\\Program Files\\App\\App.exe';
+
+  @override
+  String get procBrowseExe => '选择文件';
+
+  @override
+  String procSelectedCount(int count) {
+    return '已添加 ($count)';
+  }
+
+  @override
+  String get procErrRuleNameEmpty => '规则名称不能为空';
+
+  @override
+  String get procErrNoProcesses => '请至少添加一个进程';
+
+  @override
+  String get procErrSelectProxy => '请选择节点或策略组';
+
+  @override
+  String get procErrSelectListener => '请选择多端口实例';
+
+  @override
+  String get procErrEmptyPattern => '进程名称或路径不能为空';
+
+  @override
+  String get procErrInvalidName => '请输入有效的进程名（例如 Code.exe）';
+
+  @override
+  String get procErrInvalidPath => '请输入有效的本地 .exe 完整路径（例如 C:\\Path\\App.exe）';
+
+  @override
+  String get procErrDuplicate => '该进程条目已存在';
+
+  @override
+  String get procErrNoExePath => '无法读取该运行中进程的路径，请改用「按名称」匹配';
+
+  @override
   String get procLearnedPaths => '自动学习路径';
 
   @override

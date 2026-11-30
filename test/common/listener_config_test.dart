@@ -94,6 +94,8 @@ void main() {
         expect(plan.subRules['__fl_listener_l2'], [
           'DOMAIN-SUFFIX,internal.test,DIRECT',
           'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+          'GEOSITE,private,DIRECT',
+          'GEOSITE,cn,DIRECT',
           'GEOIP,private,DIRECT,no-resolve',
           'GEOIP,CN,DIRECT,no-resolve',
           'MATCH,US 01',
@@ -478,6 +480,22 @@ void main() {
           ),
         ),
         isNotNull,
+      );
+      expect(
+        normalizeProcessPattern(r'"C:/Program Files/App/App.exe"'),
+        r'C:\Program Files\App\App.exe',
+      );
+      expect(
+        normalizeProcessInput('WhatsApp', ProcessMatchKind.name),
+        'WhatsApp.exe',
+      );
+      expect(
+        normalizeProcessInput('Code.exe', ProcessMatchKind.name),
+        'Code.exe',
+      );
+      expect(
+        normalizeProcessInput(r'"D:\Tools\App.exe"', ProcessMatchKind.path),
+        r'D:\Tools\App.exe',
       );
     });
   });

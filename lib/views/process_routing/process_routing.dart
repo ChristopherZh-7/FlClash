@@ -9,6 +9,7 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'process_entry_badge.dart';
 import 'process_flows_sheet.dart';
 import 'process_rule_form_sheet.dart';
 import 'service_status_banner.dart';
@@ -357,16 +358,10 @@ class _ProcessRuleCardState extends ConsumerState<_ProcessRuleCard> {
             ],
           ),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              for (final entry in rule.processes)
-                TonalChip(
-                  label:
-                      '${entry.kind == ProcessMatchKind.path ? '${appLocalizations.procMatchByPath} · ' : ''}${entry.pattern}',
-                  color: colorScheme.surfaceContainerHighest,
-                  foregroundColor: colorScheme.onSurface,
-                ),
+              for (final entry in rule.processes) ProcessEntryTag(entry: entry),
             ],
           ),
           if (rate != null && (rate.upBps > 0 || rate.downBps > 0))
