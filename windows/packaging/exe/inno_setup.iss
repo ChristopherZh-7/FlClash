@@ -22,6 +22,9 @@ ArchitecturesInstallIn64BitMode={{ARCH}}
 const
   SYNCHRONIZE = $00100000;
 
+var
+  ProcServiceWasRunning: Boolean;
+
 function OpenProcess(dwDesiredAccess: DWORD; bInheritHandle: BOOL; dwProcessId: DWORD): THandle;
   external 'OpenProcess@kernel32.dll stdcall';
 function WaitForSingleObject(hHandle: THandle; dwMilliseconds: DWORD): DWORD;
@@ -72,13 +75,31 @@ end;
 
 procedure UnregisterHelperService;
 var
-  HelperPath: String;
   ResultCode: Integer;
 begin
-  HelperPath := ExpandConstant('{app}\\FlClashHelperService.exe');
-  if FileExists(HelperPath) then
+  // Use sc.exe directly instead of running the previously installed
+  // FlClashHelperService.exe: older builds without the windows-service feature
+  // ignore `uninstall` and stay alive listening on 127.0.0.1:47890.
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop FlClashHelperService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\sc.exe'), 'delete FlClashHelperService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure StopProcService;
+var
+  ResultCode: Integer;
+begin
+  ProcServiceWasRunning :=
+    Exec(ExpandConstant('{sys}\sc.exe'), 'stop FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and
+    (ResultCode = 0);
+end;
+
+procedure StartProcServiceIfNeeded;
+var
+  ResultCode: Integer;
+begin
+  if ProcServiceWasRunning then
   begin
-    Exec(HelperPath, 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\sc.exe'), 'start FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
 
@@ -91,6 +112,10 @@ begin
   if FileExists(ProcSvcPath) then
   begin
     Exec(ProcSvcPath, '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end else
+  begin
+    Exec(ExpandConstant('{sys}\sc.exe'), 'stop FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\sc.exe'), 'delete FlClashProcSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
 
@@ -138,7 +163,9 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   WaitForUpdatingApp;
+  StopProcService;
   UnregisterHelperService;
+  Sleep(500);
   KillProcesses;
   Result := '';
 end;
@@ -148,6 +175,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     ClearStaleProxy;
+    StartProcServiceIfNeeded;
   end;
 end;
 
