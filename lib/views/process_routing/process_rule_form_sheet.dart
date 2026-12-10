@@ -31,6 +31,7 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
   String? _targetValue;
   late ProcessFaultPolicy _onFault;
   late bool _resetOnChange;
+  bool _pickingProcess = false;
   String? _error;
 
   @override
@@ -136,16 +137,21 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
   }
 
   Future<void> _pickRunningProcess() async {
-    unawaited(
-      ref.read(procRouteActionProvider.notifier).refreshRunningProcesses(),
-    );
-    final picked = await showNestedSheet<ProcessEntry>(
-      context,
-      builder: (_) => _RunningProcessPickerSheet(initialKind: _entryKind),
-    );
-    if (picked != null && mounted) {
-      setState(() => _entryKind = picked.kind);
-      _addEntry(picked);
+    if (_pickingProcess) {
+      return;
+    }
+    _pickingProcess = true;
+    try {
+      final picked = await showRunningProcessPickerDialog(
+        context,
+        initialKind: _entryKind,
+      );
+      if (picked != null && mounted) {
+        setState(() => _entryKind = picked.kind);
+        _addEntry(picked);
+      }
+    } finally {
+      _pickingProcess = false;
     }
   }
 
@@ -555,6 +561,22 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
   }
 }
 
+/// Opens the running process picker in an independent fixed-height centered
+/// modal dialog (avoiding nested [PagedSheetRoute] snapshot transitions).
+Future<ProcessEntry?> showRunningProcessPickerDialog(
+  BuildContext context, {
+  ProcessMatchKind initialKind = ProcessMatchKind.name,
+}) {
+  return showCenteredDialog<ProcessEntry>(
+    context,
+    maxWidth: 640,
+    maxHeight: 620,
+    fixedHeight: true,
+    wrapInNestedPages: false,
+    builder: (_) => _RunningProcessPickerSheet(initialKind: initialKind),
+  );
+}
+
 class _RunningProcessPickerSheet extends ConsumerStatefulWidget {
   final ProcessMatchKind initialKind;
 
@@ -567,22 +589,45 @@ class _RunningProcessPickerSheet extends ConsumerStatefulWidget {
 
 class _RunningProcessPickerSheetState
     extends ConsumerState<_RunningProcessPickerSheet> {
-  late final ScrollController _scrollController;
+  final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
   String _query = '';
   late ProcessMatchKind _matchKind;
+  bool _loading = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _scrollController = sheetScrollController(context);
     _matchKind = widget.initialKind;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_refresh());
+      }
+    });
   }
 
   @override
   void dispose() {
+    _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (_loading) {
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      await ref
+          .read(procRouteActionProvider.notifier)
+          .refreshRunningProcesses();
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   void _selectProcess(RunningProcess item) {
@@ -606,6 +651,7 @@ class _RunningProcessPickerSheetState
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final colorScheme = context.colorScheme;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final processes = ref.watch(runningProcessesProvider);
     final query = _query.trim().toLowerCase();
     final filtered = [
@@ -617,164 +663,205 @@ class _RunningProcessPickerSheetState
     ];
     final isPathMode = _matchKind == ProcessMatchKind.path;
 
-    return Scaffold(
-      title: appLocalizations.procPickRunning,
-      searchState: AppBarSearchState(
-        onSearch: (value) => setState(() => _query = value),
-      ),
-      iconActions: [
-        IconButtonData(
-          glyph: AppGlyphs.refresh,
-          tooltip: appLocalizations.sync,
-          onPressed: () => unawaited(
-            ref
-                .read(procRouteActionProvider.notifier)
-                .refreshRunningProcesses(),
-          ),
-        ),
-      ],
-      body: Builder(
-        builder: (context) => Column(
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                context.contentTopPadding,
-                16,
-                10,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 8,
-                children: [
-                  SegmentedControl<ProcessMatchKind>(
-                    value: _matchKind,
-                    segments: [
-                      (ProcessMatchKind.name, appLocalizations.procMatchByName),
-                      (ProcessMatchKind.path, appLocalizations.procMatchByPath),
-                    ],
-                    onChanged: (value) => setState(() {
-                      _matchKind = value;
-                      _error = null;
-                    }),
+    return ColoredBox(
+      color: SurfaceLevel.page.colorOf(colorScheme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 1. Fixed modal header
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+            child: Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: Text(
+                    appLocalizations.procPickRunning,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.title3.of(context, emphasized: true),
                   ),
-                  if (_error != null)
-                    DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: colorScheme.errorContainer,
-                        shape: AppShape.lg,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          _error!,
-                          style: AppTextStyle.caption1
-                              .of(context)
-                              .copyWith(color: colorScheme.onErrorContainer),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                ),
+                IconButton(
+                  tooltip: appLocalizations.sync,
+                  onPressed: _loading ? null : () => unawaited(_refresh()),
+                  icon: _loading
+                      ? const ActivityIndicator(size: 16)
+                      : const GlyphIcon(AppGlyphs.refresh, size: 18),
+                ),
+                IconButton(
+                  tooltip: appLocalizations.close,
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const GlyphIcon(AppGlyphs.close, size: 18),
+                ),
+              ],
             ),
-            Expanded(
-              child: filtered.isEmpty
-                  ? Center(
+          ),
+
+          // 2. Fixed search + match-mode toolbar
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: [
+                SearchField(
+                  controller: _searchController,
+                  fill: colorScheme.surfaceContainerHigh,
+                  hintText: isZh
+                      ? '搜索进程名称或完整路径'
+                      : 'Search process name or executable path',
+                  onChanged: (value) => setState(() => _query = value),
+                ),
+                SegmentedControl<ProcessMatchKind>(
+                  value: _matchKind,
+                  segments: [
+                    (ProcessMatchKind.name, appLocalizations.procMatchByName),
+                    (ProcessMatchKind.path, appLocalizations.procMatchByPath),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _matchKind = value;
+                    _error = null;
+                  }),
+                ),
+                if (_error != null)
+                  DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: colorScheme.errorContainer,
+                      shape: AppShape.lg,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       child: Text(
-                        appLocalizations.nullTip(
-                          appLocalizations.procProcesses,
-                        ),
-                        style: AppTextStyle.body
+                        _error!,
+                        style: AppTextStyle.caption1
                             .of(context)
-                            .copyWith(color: colorScheme.onSurfaceVariant),
+                            .copyWith(color: colorScheme.onErrorContainer),
                       ),
-                    )
-                  : PrismListView(
-                      controller: _scrollController,
-                      itemCount: filtered.length,
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        4,
-                        16,
-                        20 + context.bottomInset,
-                      ),
-                      itemBuilder: (_, index) {
-                        final item = filtered[index];
-                        final hasValidPath =
-                            validateExePath(item.exePath) == null;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Card(
-                            radius: AppCorner.lg,
-                            onPressed: () => _selectProcess(item),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            child: Row(
-                              spacing: 10,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    spacing: 3,
-                                    children: [
-                                      Text(
-                                        item.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppTextStyle.body
-                                            .of(
-                                              context,
-                                              emphasized: !isPathMode,
-                                            )
-                                            .copyWith(
-                                              color: !isPathMode
-                                                  ? colorScheme.primary
-                                                  : colorScheme.onSurface,
-                                            ),
-                                      ),
-                                      Text(
-                                        item.exePath.isNotEmpty
-                                            ? item.exePath
-                                            : '—',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppTextStyle.caption1
-                                            .of(
-                                              context,
-                                              emphasized:
-                                                  isPathMode && hasValidPath,
-                                            )
-                                            .copyWith(
-                                              color: isPathMode
-                                                  ? (hasValidPath
-                                                        ? colorScheme.tertiary
-                                                        : colorScheme.error)
-                                                  : colorScheme
-                                                        .onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                ProcessMatchBadge(
-                                  kind: _matchKind,
-                                  compact: true,
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
                     ),
+                  ),
+              ],
             ),
-          ],
-        ),
+          ),
+
+          const Divider(height: 1),
+
+          // 3. Fixed-height scrollable list body
+          Expanded(
+            child: _loading && processes.isEmpty
+                ? const Center(child: ActivityIndicator.page())
+                : filtered.isEmpty
+                ? Center(
+                    child: Text(
+                      appLocalizations.nullTip(appLocalizations.procProcesses),
+                      style: AppTextStyle.body
+                          .of(context)
+                          .copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scrollController,
+                    itemCount: filtered.length,
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                    itemBuilder: (_, index) {
+                      final item = filtered[index];
+                      final hasValidPath =
+                          validateExePath(item.exePath) == null;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Card(
+                          radius: AppCorner.lg,
+                          onPressed: () => _selectProcess(item),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            spacing: 10,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 3,
+                                  children: [
+                                    Text(
+                                      item.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyle.body
+                                          .of(context, emphasized: !isPathMode)
+                                          .copyWith(
+                                            color: !isPathMode
+                                                ? colorScheme.primary
+                                                : colorScheme.onSurface,
+                                          ),
+                                    ),
+                                    Text(
+                                      item.exePath.isNotEmpty
+                                          ? item.exePath
+                                          : '—',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyle.caption1
+                                          .of(
+                                            context,
+                                            emphasized:
+                                                isPathMode && hasValidPath,
+                                          )
+                                          .copyWith(
+                                            color: isPathMode
+                                                ? (hasValidPath
+                                                      ? colorScheme.tertiary
+                                                      : colorScheme.error)
+                                                : colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ProcessMatchBadge(
+                                kind: _matchKind,
+                                compact: true,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+
+          const Divider(height: 1),
+
+          // 4. Fixed footer
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+            child: Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: Text(
+                    isZh
+                        ? '${filtered.length} / ${processes.length} 个运行中进程'
+                        : '${filtered.length} / ${processes.length} running processes',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: colorScheme.onSurfaceVariant),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(appLocalizations.close),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

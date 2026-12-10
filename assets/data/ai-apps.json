@@ -51,6 +51,25 @@
         { "type": "exe", "path": "%PROGRAMFILES%\\Antigravity\\Antigravity.exe" }
       ],
       "processes": ["Antigravity.exe", "language_server.exe"]
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4Ij48cmVjdCB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHJ4PSIxMCIgZmlsbD0iIzE4MTgxYiIvPjxwYXRoIGQ9Ik0xNCAxMmgyMHYyNEgxNFYxMnptNSA1djE0aDEwVjE3SDE5eiIgZmlsbD0iI2ZmZmZmZiIvPjxyZWN0IHg9IjIxIiB5PSIyMSIgd2lkdGg9IjYiIGhlaWdodD0iOCIgZmlsbD0iIzljYTNhZiIvPjwvc3ZnPg==",
+      "download_url": "https://opencode.ai/download",
+      "test_url": "https://opencode.ai",
+      "on_fault": "Block",
+      "install": [
+        { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\OpenCode.exe" },
+        { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\OpenCode\\OpenCode.exe" },
+        { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\opencode\\OpenCode.exe" },
+        { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\@opencode-aidesktop\\OpenCode.exe" },
+        { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\@opencodedesktop\\OpenCode.exe" },
+        { "type": "exe", "path": "%LOCALAPPDATA%\\OpenCode\\OpenCode.exe" },
+        { "type": "exe", "path": "%PROGRAMFILES%\\OpenCode\\OpenCode.exe" },
+        { "type": "exe", "path": "%USERPROFILE%\\.opencode\\bin\\opencode.exe" }
+      ],
+      "processes": ["OpenCode.exe", "opencode-cli.exe"]
     }
   ]
 }

@@ -26,11 +26,12 @@ pub struct AiAppDetectResult {
 }
 
 #[cfg(windows)]
-const EXE_ROOTS: [&str; 4] = [
+const EXE_ROOTS: [&str; 5] = [
     "%LOCALAPPDATA%",
     "%PROGRAMFILES%",
     "%PROGRAMFILES(X86)%",
     "%APPDATA%",
+    "%USERPROFILE%",
 ];
 
 #[cfg(windows)]
@@ -39,6 +40,7 @@ fn env_name(root: &str) -> &'static str {
         "%LOCALAPPDATA%" => "LOCALAPPDATA",
         "%PROGRAMFILES%" => "ProgramFiles",
         "%PROGRAMFILES(X86)%" => "ProgramFiles(x86)",
+        "%USERPROFILE%" => "USERPROFILE",
         _ => "APPDATA",
     }
 }
@@ -365,4 +367,29 @@ fn focus_window(pids: &std::collections::HashSet<u32>) -> bool {
         SetForegroundWindow(ctx.found);
     }
     true
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::expand_exe;
+
+    #[test]
+    fn expand_exe_supports_userprofile_and_localappdata_opencode_paths() {
+        let desktop = expand_exe(r"%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe");
+        assert!(desktop.is_some());
+        assert!(desktop
+            .unwrap()
+            .to_string_lossy()
+            .ends_with(r"\Programs\ai.opencode.desktop\OpenCode.exe"));
+
+        let cli = expand_exe(r"%USERPROFILE%\.opencode\bin\opencode.exe");
+        assert!(cli.is_some());
+        assert!(cli
+            .unwrap()
+            .to_string_lossy()
+            .ends_with(r"\.opencode\bin\opencode.exe"));
+
+        assert!(expand_exe(r"%USERPROFILE%\..\evil.exe").is_none());
+        assert!(expand_exe(r"%USERPROFILE%\.opencode\bin\opencode.cmd").is_none());
+    }
 }

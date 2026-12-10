@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/core/interface.dart';
@@ -27,6 +29,7 @@ class _MockCoreHandler extends Mock implements CoreHandlerInterface {}
 class _FakeBridge implements ProcRouteBridge {
   int syncCalls = 0;
   ProcSyncSnapshot? nextSnapshot;
+  Completer<List<RunningProcess>>? listProcessesGate;
 
   @override
   Future<void> cleanupFilters() async {}
@@ -38,7 +41,10 @@ class _FakeBridge implements ProcRouteBridge {
     for (final app in catalog)
       AiAppDetectResult(
         id: app.id,
-        installed: app.id == 'chatgpt' || app.id == 'antigravity',
+        installed:
+            app.id == 'chatgpt' ||
+            app.id == 'antigravity' ||
+            app.id == 'opencode',
         running: app.id == 'antigravity',
         targetKind: app.id == 'antigravity' ? 'exe' : null,
         targetValue: app.id == 'antigravity'
@@ -58,18 +64,25 @@ class _FakeBridge implements ProcRouteBridge {
   }) async => 'launched';
 
   @override
-  Future<List<RunningProcess>> listProcesses() async => const [
-    RunningProcess(
-      pid: 1001,
-      name: 'Antigravity.exe',
-      exePath: r'C:\Apps\Antigravity.exe',
-    ),
-    RunningProcess(
-      pid: 1002,
-      name: 'Cursor.exe',
-      exePath: r'C:\Apps\Cursor.exe',
-    ),
-  ];
+  Future<List<RunningProcess>> listProcesses() async {
+    final gate = listProcessesGate;
+    if (gate != null) {
+      return gate.future;
+    }
+    return const [
+      RunningProcess(
+        pid: 1001,
+        name: 'Antigravity.exe',
+        exePath: r'C:\Apps\Antigravity.exe',
+      ),
+      RunningProcess(
+        pid: 1002,
+        name: 'Cursor.exe',
+        exePath: r'C:\Apps\Cursor.exe',
+      ),
+      RunningProcess(pid: 1003, name: 'ElevatedTool.exe', exePath: ''),
+    ];
+  }
 
   @override
   Future<List<StorePackageEvent>> pollStoreEvents() async => const [];
@@ -419,6 +432,8 @@ void main() {
     expect(find.text('Claude'), findsOneWidget);
     expect(find.text('Cursor'), findsOneWidget);
     expect(find.text('Antigravity'), findsOneWidget);
+    expect(find.text('OpenCode'), findsOneWidget);
+    expect(find.text('OpenCode.exe, opencode-cli.exe'), findsOneWidget);
     expect(
       find.descendant(of: find.byType(AppBar), matching: find.byType(Switch)),
       findsNothing,
@@ -851,9 +866,26 @@ void main() {
         findsOneWidget,
       );
 
-      // Open Running Process picker while By Path is selected -> preserves By Path mode!
+      // Open Running Process picker while By Path is selected -> opens in an
+      // independent fixed-height dialog with always-visible SearchField, shows
+      // an error for pathless elevated processes in By Path mode, and preserves
+      // By Path mode when picking a valid process!
       await tester.tap(find.text(currentAppLocalizations.procPickRunning));
       await tester.pumpAndSettle();
+      expect(find.byType(SearchField), findsOneWidget);
+
+      // Tapping a pathless elevated process in By Path mode displays an inline error.
+      await tester.tap(find.text('ElevatedTool.exe'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(currentAppLocalizations.procErrNoExePath),
+        findsOneWidget,
+      );
+
+      // Filter by search query and pick Antigravity.exe.
+      await tester.enterText(find.byType(SearchField), 'anti');
+      await tester.pumpAndSettle();
+      expect(find.text('Cursor.exe'), findsNothing);
       await tester.tap(find.text('Antigravity.exe').last);
       await tester.pumpAndSettle();
 
@@ -1081,6 +1113,59 @@ void main() {
         findsNothing,
       );
       expect(bridge.syncCalls, 0);
+    },
+  );
+
+  testWidgets(
+    'Pick Running Process opens immediately while refresh is pending and stays responsive',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final gate = Completer<List<RunningProcess>>();
+      final bridge = _FakeBridge()..listProcessesGate = gate;
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: navKey,
+          home: const ProcessRoutingView(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      if (system.isWindows) {
+        await tester.tap(find.byTooltip(currentAppLocalizations.procAddRule));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text(currentAppLocalizations.procPickRunning));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        // Modal opens immediately with SearchField and loading indicator even before FFI completes.
+        expect(find.byType(SearchField), findsOneWidget);
+        expect(find.byType(ActivityIndicator), findsWidgets);
+
+        gate.complete(const [
+          RunningProcess(
+            pid: 2001,
+            name: 'OpenCode.exe',
+            exePath:
+                r'C:\Users\Test\AppData\Local\Programs\ai.opencode.desktop\OpenCode.exe',
+          ),
+        ]);
+        await tester.pumpAndSettle();
+
+        expect(find.text('OpenCode.exe'), findsOneWidget);
+        await tester.tap(find.text('OpenCode.exe'));
+        await tester.pumpAndSettle();
+        expect(find.text('OpenCode.exe'), findsOneWidget);
+      }
     },
   );
 }

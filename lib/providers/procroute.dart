@@ -49,7 +49,9 @@ class RustProcRouteBridge implements ProcRouteBridge {
       return const [];
     }
     try {
-      final raw = await rust_api.procrouteListProcesses();
+      final raw = await rust_api.procrouteListProcesses().timeout(
+        const Duration(seconds: 8),
+      );
       final list = json.decode(raw) as List<dynamic>;
       return [
         for (final item in list)
@@ -284,6 +286,7 @@ class ProcRouteAction extends _$ProcRouteAction {
   CoreController get _core => ref.read(coreHandlerProvider);
   ProcRouteBridge get _bridge => ref.read(procRouteBridgeProvider);
   bool _syncing = false;
+  Future<List<RunningProcess>>? _listingProcesses;
 
   @override
   void build() {}
@@ -308,10 +311,22 @@ class ProcRouteAction extends _$ProcRouteAction {
     }
   }
 
-  Future<List<RunningProcess>> refreshRunningProcesses() async {
-    final list = await _bridge.listProcesses();
-    ref.read(runningProcessesProvider.notifier).value = list;
-    return list;
+  Future<List<RunningProcess>> refreshRunningProcesses() {
+    final inflight = _listingProcesses;
+    if (inflight != null) {
+      return inflight;
+    }
+    final task = () async {
+      try {
+        final list = await _bridge.listProcesses();
+        ref.read(runningProcessesProvider.notifier).value = list;
+        return list;
+      } finally {
+        _listingProcesses = null;
+      }
+    }();
+    _listingProcesses = task;
+    return task;
   }
 
   Future<Map<String, AiAppDetectResult>> refreshAiAppsDetection() async {

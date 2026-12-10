@@ -45,8 +45,12 @@ class _ProcessRoutingViewState extends ConsumerState<ProcessRoutingView> {
   }
 
   Future<void> _openForm([ProcessRule? initial]) async {
-    await showNestedSheet<bool>(
+    await showCenteredDialog<bool>(
       context,
+      maxWidth: 560,
+      maxHeight: 680,
+      fixedHeight: true,
+      wrapInNestedPages: false,
       builder: (_) => ProcessRuleFormSheet(initial: initial),
     );
   }

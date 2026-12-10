@@ -852,71 +852,85 @@ class ScaffoldState extends State<Scaffold>
         context: context,
         removeTop: true,
         removeBottom: true,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: bgColor,
-                border: Border(bottom: BorderSide(color: dividerColor)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: bar,
-              ),
-            ),
-            Flexible(
-              fit: FlexFit.loose,
-              child: ListenableBuilder(
-                listenable: keywords ?? _noKeywords,
-                builder: (context, _) {
-                  final hasKeywords =
-                      keywords != null && keywords.value.isNotEmpty;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (hasKeywords)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12, bottom: 8),
-                          child: _KeywordStrip(keywords: keywords.value),
-                        ),
-                      Flexible(
-                        fit: FlexFit.loose,
-                        child: ClipRect(
-                          child: TopInsetScope(
-                            inset: hasKeywords ? 4 : 12,
-                            child: FloatingBarScope(
-                              inset: 0,
-                              child: BottomInsetScope(
-                                inset: 0,
-                                child: ScrollConfiguration(
-                                  behavior: const ShowBarScrollBehavior(),
-                                  child: SortModeScope(
-                                    sorting: _sorting,
-                                    child: widget.body,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final flexFit = constraints.hasTightHeight
+                ? FlexFit.tight
+                : FlexFit.loose;
+            return Column(
+              mainAxisSize: constraints.hasTightHeight
+                  ? MainAxisSize.max
+                  : MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    border: Border(bottom: BorderSide(color: dividerColor)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: bar,
+                  ),
+                ),
+                Flexible(
+                  fit: flexFit,
+                  child: ListenableBuilder(
+                    listenable: keywords ?? _noKeywords,
+                    builder: (context, _) {
+                      final hasKeywords =
+                          keywords != null && keywords.value.isNotEmpty;
+                      return Column(
+                        mainAxisSize: constraints.hasTightHeight
+                            ? MainAxisSize.max
+                            : MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (hasKeywords)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: 12,
+                                bottom: 8,
+                              ),
+                              child: _KeywordStrip(keywords: keywords.value),
+                            ),
+                          Flexible(
+                            fit: flexFit,
+                            child: ClipRect(
+                              child: TopInsetScope(
+                                inset: hasKeywords ? 4 : 12,
+                                child: FloatingBarScope(
+                                  inset: 0,
+                                  child: BottomInsetScope(
+                                    inset: 0,
+                                    child: ScrollConfiguration(
+                                      behavior: const ShowBarScrollBehavior(),
+                                      child: SortModeScope(
+                                        sorting: _sorting,
+                                        child: widget.body,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            if (footActions != null)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  border: Border(top: BorderSide(color: dividerColor)),
+                        ],
+                      );
+                    },
+                  ),
                 ),
-                child: footActions,
-              ),
-          ],
+                if (footActions != null)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: bgColor,
+                      border: Border(top: BorderSide(color: dividerColor)),
+                    ),
+                    child: footActions,
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

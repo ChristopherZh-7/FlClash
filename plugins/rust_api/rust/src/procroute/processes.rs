@@ -10,23 +10,51 @@ pub struct RunningProcessInfo {
 
 #[cfg(windows)]
 pub fn running_processes() -> Vec<RunningProcessInfo> {
-    use std::collections::HashSet;
+    use std::collections::HashMap;
     use std::path::Path;
 
-    let mut seen = HashSet::new();
-    let mut out: Vec<RunningProcessInfo> = process_ids()
-        .into_iter()
-        .filter_map(|pid| Some((pid, image_path(pid)?)))
-        .filter(|(_, path)| seen.insert(path.to_lowercase()))
-        .map(|(pid, exe_path)| RunningProcessInfo {
-            pid,
-            name: Path::new(&exe_path)
+    // Prefer entries with a resolved full executable path; fall back to the
+    // Toolhelp image name for elevated/protected .exe processes so users can
+    // still select them in By Name mode.
+    let mut by_path: HashMap<String, RunningProcessInfo> = HashMap::new();
+    let mut pathless_by_name: HashMap<String, RunningProcessInfo> = HashMap::new();
+    let mut resolved_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut path_buf = vec![0u16; 1024];
+
+    for (pid, toolhelp_name) in process_entries() {
+        if let Some(exe_path) = image_path_with_buf(pid, &mut path_buf) {
+            let key = exe_path.to_lowercase();
+            let name = Path::new(&exe_path)
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            exe_path,
-        })
-        .collect();
+                .filter(|n| !n.is_empty())
+                .unwrap_or(toolhelp_name);
+            if !name.is_empty() {
+                resolved_names.insert(name.to_lowercase());
+                by_path.entry(key).or_insert(RunningProcessInfo {
+                    pid,
+                    name,
+                    exe_path,
+                });
+            }
+        } else if toolhelp_name.to_ascii_lowercase().ends_with(".exe") {
+            let name_key = toolhelp_name.to_lowercase();
+            pathless_by_name
+                .entry(name_key)
+                .or_insert(RunningProcessInfo {
+                    pid,
+                    name: toolhelp_name,
+                    exe_path: String::new(),
+                });
+        }
+    }
+
+    let mut out: Vec<RunningProcessInfo> = by_path.into_values().collect();
+    for (name_key, info) in pathless_by_name {
+        if !resolved_names.contains(&name_key) {
+            out.push(info);
+        }
+    }
     out.sort_by_key(|p| (p.name.to_lowercase(), p.exe_path.to_lowercase()));
     out
 }
@@ -40,59 +68,88 @@ pub fn running_processes() -> Vec<RunningProcessInfo> {
 pub fn pids_named(names: &[String]) -> std::collections::HashSet<u32> {
     use std::path::Path;
 
-    process_ids()
+    let mut path_buf = vec![0u16; 1024];
+    process_entries()
         .into_iter()
-        .filter(|pid| {
-            image_path(*pid)
+        .filter(|(pid, toolhelp_name)| {
+            if names.iter().any(|x| x.eq_ignore_ascii_case(toolhelp_name)) {
+                return true;
+            }
+            image_path_with_buf(*pid, &mut path_buf)
                 .and_then(|p| Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()))
                 .is_some_and(|n| names.iter().any(|x| x.eq_ignore_ascii_case(&n)))
         })
+        .map(|(pid, _)| pid)
         .collect()
 }
 
 #[cfg(windows)]
-fn process_ids() -> Vec<u32> {
+fn process_entries() -> Vec<(u32, String)> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
     };
 
-    let mut pids = Vec::new();
+    let mut entries = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
-            return pids;
+            return entries;
         }
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let mut ok = Process32FirstW(snap, &mut entry);
         while ok != 0 {
-            pids.push(entry.th32ProcessID);
+            let end = entry
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+            entries.push((entry.th32ProcessID, name));
             ok = Process32NextW(snap, &mut entry);
         }
         CloseHandle(snap);
     }
-    pids
+    entries
 }
 
 #[cfg(windows)]
-fn image_path(pid: u32) -> Option<String> {
-    use windows_sys::Win32::Foundation::CloseHandle;
+fn image_path_with_buf(pid: u32, buf: &mut Vec<u16>) -> Option<String> {
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_INSUFFICIENT_BUFFER,
+    };
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
+
+    if pid == 0 {
+        return None;
+    }
 
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
             return None;
         }
-        let mut buf = [0u16; 32768];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+        let mut result = None;
+        loop {
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+            if ok != 0 {
+                result = Some(String::from_utf16_lossy(&buf[..len as usize]));
+                break;
+            }
+            if GetLastError() == ERROR_INSUFFICIENT_BUFFER && buf.len() < 32768 {
+                let next_len = (buf.len() * 2).min(32768);
+                buf.resize(next_len, 0);
+                continue;
+            }
+            break;
+        }
         CloseHandle(h);
-        (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+        result
     }
 }
