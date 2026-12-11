@@ -1,6 +1,7 @@
 export 'about.dart';
 export 'access.dart';
 export 'ai_apps/ai_apps.dart';
+export 'apps/apps_view.dart';
 export 'backup_and_restore.dart';
 export 'connection/requests.dart';
 export 'dashboard/dashboard.dart';

@@ -43,6 +43,11 @@ PageLabel shownPageLabelOf(
       navigationItems.any((item) => item.label == pageLabel)) {
     return pageLabel;
   }
+  // v0.3 merged Process Routing into the unified Apps hub (PageLabel.aiApps).
+  if (pageLabel == PageLabel.processRouting &&
+      navigationItems.any((item) => item.label == PageLabel.aiApps)) {
+    return PageLabel.aiApps;
+  }
   return navigationItems.first.label;
 }
 

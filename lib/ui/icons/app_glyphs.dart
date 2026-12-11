@@ -12,6 +12,13 @@ abstract final class AppGlyphs {
     GlyphBox(13.5, 12.5, 20.5, 20.5, 2),
   ]);
 
+  static const appsGrid = Glyph([
+    GlyphBox(3.5, 3.5, 10.5, 10.5, 2),
+    GlyphBox(13.5, 3.5, 20.5, 10.5, 2),
+    GlyphBox(3.5, 13.5, 10.5, 20.5, 2),
+    GlyphBox(13.5, 13.5, 20.5, 20.5, 2),
+  ]);
+
   static const proxies = Glyph([
     GlyphCircle(12, 12, 8.8),
     GlyphOval(8.2, 3.2, 15.8, 20.8, role: GlyphRole.detail),

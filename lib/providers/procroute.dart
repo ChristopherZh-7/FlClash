@@ -14,10 +14,18 @@ import 'package:rust_api/rust_api.dart' as rust_api;
 
 part 'generated/procroute.g.dart';
 
+typedef AppIconRequest = ({String key, String targetKind, String targetValue});
+
 abstract class ProcRouteBridge {
   Future<List<RunningProcess>> listProcesses();
 
   Future<List<AiAppDetectResult>> detectAiApps(List<AiAppCatalogEntry> catalog);
+
+  Future<List<InstalledApp>> scanInstalledApps();
+
+  Future<InstalledApp?> resolveAppExecutables(String exePath);
+
+  Future<Map<String, String>> extractAppIcons(List<AppIconRequest> targets);
 
   Future<String> launchAiApp({
     required List<String> processes,
@@ -104,6 +112,94 @@ class RustProcRouteBridge implements ProcRouteBridge {
         logLevel: LogLevel.warning,
       );
       return const [];
+    }
+  }
+
+  @override
+  Future<List<InstalledApp>> scanInstalledApps() async {
+    if (!system.isWindows) {
+      return const [];
+    }
+    try {
+      final raw = await rust_api
+          .procrouteDetectAiApps(
+            specsJson: json.encode(const {'op': 'scan_installed_apps'}),
+          )
+          .timeout(const Duration(seconds: 12));
+      final list = json.decode(raw) as List<dynamic>;
+      return [
+        for (final item in list)
+          InstalledApp.fromJson(Map<String, Object?>.from(item as Map)),
+      ];
+    } catch (error) {
+      commonPrint.log(
+        'scanInstalledApps failed: $error',
+        logLevel: LogLevel.warning,
+      );
+      return const [];
+    }
+  }
+
+  @override
+  Future<InstalledApp?> resolveAppExecutables(String exePath) async {
+    if (!system.isWindows || exePath.trim().isEmpty) {
+      return null;
+    }
+    try {
+      final raw = await rust_api
+          .procrouteDetectAiApps(
+            specsJson: json.encode({
+              'op': 'resolve_app_executables',
+              'exe_path': exePath,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      return InstalledApp.fromJson(
+        Map<String, Object?>.from(json.decode(raw) as Map),
+      );
+    } catch (error) {
+      commonPrint.log(
+        'resolveAppExecutables failed: $error',
+        logLevel: LogLevel.warning,
+      );
+      return null;
+    }
+  }
+
+  @override
+  Future<Map<String, String>> extractAppIcons(
+    List<AppIconRequest> targets,
+  ) async {
+    if (!system.isWindows || targets.isEmpty) {
+      return const {};
+    }
+    try {
+      final payload = {
+        'op': 'extract_icons',
+        'targets': [
+          for (final t in targets)
+            {
+              'key': t.key,
+              'targetKind': t.targetKind,
+              'targetValue': t.targetValue,
+            },
+        ],
+      };
+      final raw = await rust_api
+          .procrouteDetectAiApps(specsJson: json.encode(payload))
+          .timeout(const Duration(seconds: 10));
+      final decoded = Map<String, Object?>.from(json.decode(raw) as Map);
+      return {
+        for (final entry in decoded.entries)
+          if (entry.value is String && (entry.value as String).isNotEmpty)
+            entry.key: entry.value as String,
+      };
+    } catch (error) {
+      commonPrint.log(
+        'extractAppIcons failed: $error',
+        logLevel: LogLevel.warning,
+      );
+      return const {};
     }
   }
 
@@ -274,6 +370,138 @@ final procRouteAckInterruptionAtProvider =
       _ProcRouteAckInterruptionNotifier.new,
     );
 
+class _InstalledAppsNotifier extends Notifier<List<InstalledApp>> {
+  @override
+  List<InstalledApp> build() => const [];
+
+  void setApps(List<InstalledApp> apps) => state = apps;
+}
+
+final installedAppsProvider =
+    NotifierProvider<_InstalledAppsNotifier, List<InstalledApp>>(
+      _InstalledAppsNotifier.new,
+    );
+
+class _AppIconsNotifier extends Notifier<Map<String, String>> {
+  @override
+  Map<String, String> build() => const {};
+
+  void putAll(Map<String, String> entries) {
+    if (entries.isEmpty) {
+      return;
+    }
+    var changed = false;
+    final next = {...state};
+    for (final entry in entries.entries) {
+      if (entry.value.isNotEmpty && next[entry.key] != entry.value) {
+        next[entry.key] = entry.value;
+        changed = true;
+      }
+    }
+    if (changed) {
+      state = next;
+    }
+  }
+}
+
+final appIconsProvider =
+    NotifierProvider<_AppIconsNotifier, Map<String, String>>(
+      _AppIconsNotifier.new,
+    );
+
+String appIconKeyFor(String targetKind, String targetValue) =>
+    '${targetKind.toLowerCase()}:${targetValue.toLowerCase()}';
+
+bool _ruleMatchesProcessIdentity(
+  ProcessRule rule, {
+  required String processName,
+  required String processPath,
+}) {
+  final normName = processName.trim().toLowerCase();
+  final normPath = normalizeProcessPattern(processPath).toLowerCase();
+  final baseFromPath = normPath.isNotEmpty
+      ? basenameOfWindowsPath(normPath).toLowerCase()
+      : '';
+  for (final entry in rule.processes) {
+    final pat = normalizeProcessPattern(entry.pattern).toLowerCase();
+    if (pat.isEmpty) {
+      continue;
+    }
+    if (entry.kind == ProcessMatchKind.path) {
+      if (normPath.isNotEmpty && normPath == pat) {
+        return true;
+      }
+    } else {
+      if (normName.isNotEmpty && normName == pat) {
+        return true;
+      }
+      if (baseFromPath.isNotEmpty && baseFromPath == pat) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// Computes live Upload / Download / Conns telemetry for a routed app card by
+/// combining WinDivert [ProcSyncSnapshot.flows] (x64) and Mihomo [TrackerInfo]
+/// connections (ARM64 TUN + x64 Core).
+AppTrafficStats computeAppTrafficStats(
+  ProcessRule rule, {
+  required ProcSyncSnapshot snapshot,
+  required List<TrackerInfo> trackers,
+}) {
+  var flowUp = 0;
+  var flowDown = 0;
+  var flowConns = 0;
+  for (final flow in snapshot.flows) {
+    final matched =
+        flow.ruleId == rule.id ||
+        (flow.ruleId == null &&
+            flow.exePath != null &&
+            _ruleMatchesProcessIdentity(
+              rule,
+              processName: basenameOfWindowsPath(flow.exePath!),
+              processPath: flow.exePath!,
+            ));
+    if (matched) {
+      flowUp += flow.sent;
+      flowDown += flow.received;
+      flowConns++;
+    }
+  }
+
+  var coreUp = 0;
+  var coreDown = 0;
+  var coreConns = 0;
+  var coreUpBps = 0;
+  var coreDownBps = 0;
+  for (final tracker in trackers) {
+    if (_ruleMatchesProcessIdentity(
+      rule,
+      processName: tracker.metadata.process,
+      processPath: tracker.metadata.processPath,
+    )) {
+      coreUp += tracker.upload;
+      coreDown += tracker.download;
+      coreConns++;
+      coreUpBps += tracker.uploadSpeed ?? 0;
+      coreDownBps += tracker.downloadSpeed ?? 0;
+    }
+  }
+
+  final rate = snapshot.ruleRates[rule.id];
+  return AppTrafficStats(
+    uploadBytes: flowUp >= coreUp ? flowUp : coreUp,
+    downloadBytes: flowDown >= coreDown ? flowDown : coreDown,
+    connections: flowConns >= coreConns ? flowConns : coreConns,
+    upBps: (rate?.upBps ?? 0) >= coreUpBps ? (rate?.upBps ?? 0) : coreUpBps,
+    downBps: (rate?.downBps ?? 0) >= coreDownBps
+        ? (rate?.downBps ?? 0)
+        : coreDownBps,
+  );
+}
+
 @Riverpod(keepAlive: true)
 class ProcRouteTestingKeys extends _$ProcRouteTestingKeys
     with AutoDisposeNotifierMixin {
@@ -287,6 +515,7 @@ class ProcRouteAction extends _$ProcRouteAction {
   ProcRouteBridge get _bridge => ref.read(procRouteBridgeProvider);
   bool _syncing = false;
   Future<List<RunningProcess>>? _listingProcesses;
+  Future<List<InstalledApp>>? _scanningInstalledApps;
 
   @override
   void build() {}
@@ -334,7 +563,312 @@ class ProcRouteAction extends _$ProcRouteAction {
     final results = await _bridge.detectAiApps(catalog);
     final map = {for (final item in results) item.id: item};
     ref.read(aiAppsDetectProvider.notifier).value = map;
+    final iconCache = <String, String>{};
+    for (final item in results) {
+      if (item.targetKind != null &&
+          item.targetValue != null &&
+          item.localIcon != null &&
+          item.localIcon!.isNotEmpty) {
+        iconCache[appIconKeyFor(item.targetKind!, item.targetValue!)] =
+            item.localIcon!;
+      }
+    }
+    if (iconCache.isNotEmpty) {
+      ref.read(appIconsProvider.notifier).putAll(iconCache);
+    }
     return map;
+  }
+
+  Future<List<InstalledApp>> refreshInstalledApps() {
+    final inflight = _scanningInstalledApps;
+    if (inflight != null) {
+      return inflight;
+    }
+    final task = () async {
+      try {
+        final apps = await _bridge.scanInstalledApps();
+        ref.read(installedAppsProvider.notifier).setApps(apps);
+        final iconCache = <String, String>{};
+        for (final app in apps) {
+          if (app.localIcon != null && app.localIcon!.isNotEmpty) {
+            iconCache[app.iconCacheKey] = app.localIcon!;
+          }
+        }
+        if (iconCache.isNotEmpty) {
+          ref.read(appIconsProvider.notifier).putAll(iconCache);
+        }
+        unawaited(ensureIconsForRoutedRules(apps));
+        return apps;
+      } finally {
+        _scanningInstalledApps = null;
+      }
+    }();
+    _scanningInstalledApps = task;
+    return task;
+  }
+
+  Future<void> ensureIconsForTargets(List<AppIconRequest> targets) async {
+    if (targets.isEmpty) {
+      return;
+    }
+    final cached = ref.read(appIconsProvider);
+    final seen = <String>{};
+    final missing = <AppIconRequest>[];
+    for (final target in targets) {
+      if (target.key.isEmpty || target.targetValue.isEmpty) {
+        continue;
+      }
+      if (!cached.containsKey(target.key) && seen.add(target.key)) {
+        missing.add(target);
+      }
+    }
+    if (missing.isEmpty) {
+      return;
+    }
+    final extracted = await _bridge.extractAppIcons(missing);
+    if (extracted.isNotEmpty) {
+      ref.read(appIconsProvider.notifier).putAll(extracted);
+    }
+  }
+
+  ({String targetKind, String targetValue})? resolveAppTargetForRule(
+    ProcessRule rule, {
+    List<InstalledApp>? installedApps,
+    Map<String, AiAppDetectResult>? aiDetect,
+  }) {
+    if (rule.appTargetKind != null &&
+        rule.appTargetKind!.isNotEmpty &&
+        rule.appTargetValue != null &&
+        rule.appTargetValue!.isNotEmpty) {
+      return (
+        targetKind: rule.appTargetKind!,
+        targetValue: rule.appTargetValue!,
+      );
+    }
+    if (rule.aiAppId != null) {
+      final Map<String, AiAppDetectResult> detectMap =
+          aiDetect ?? ref.read(aiAppsDetectProvider);
+      final detect = detectMap[rule.aiAppId!];
+      if (detect?.targetKind != null && detect?.targetValue != null) {
+        return (
+          targetKind: detect!.targetKind!,
+          targetValue: detect.targetValue!,
+        );
+      }
+    }
+    for (final entry in rule.processes) {
+      if (entry.kind == ProcessMatchKind.path &&
+          validateExePath(entry.pattern) == null) {
+        return (targetKind: 'exe', targetValue: entry.pattern);
+      }
+    }
+    final List<InstalledApp> apps =
+        installedApps ?? ref.read(installedAppsProvider);
+    final ruleNames = {
+      for (final p in rule.processes)
+        basenameOfWindowsPath(p.pattern).toLowerCase(),
+    };
+    if (ruleNames.isNotEmpty) {
+      for (final app in apps) {
+        if (app.processes.any((p) => ruleNames.contains(p.toLowerCase()))) {
+          return (targetKind: app.targetKind, targetValue: app.targetValue);
+        }
+      }
+    }
+    for (final learned in rule.learnedPaths) {
+      if (validateExePath(learned) == null) {
+        return (targetKind: 'exe', targetValue: learned);
+      }
+    }
+    return null;
+  }
+
+  Future<void> ensureIconsForRoutedRules([
+    List<InstalledApp>? installedApps,
+  ]) async {
+    final rules = ref.read(processRoutingSettingProvider).rules;
+    if (rules.isEmpty) {
+      return;
+    }
+    final targets = <AppIconRequest>[];
+    for (final rule in rules) {
+      final target = resolveAppTargetForRule(
+        rule,
+        installedApps: installedApps,
+      );
+      if (target != null) {
+        targets.add((
+          key: appIconKeyFor(target.targetKind, target.targetValue),
+          targetKind: target.targetKind,
+          targetValue: target.targetValue,
+        ));
+      }
+    }
+    await ensureIconsForTargets(targets);
+  }
+
+  Future<InstalledApp?> resolveCustomApp(String exePath) async {
+    final resolved = await _bridge.resolveAppExecutables(exePath);
+    if (resolved != null &&
+        resolved.localIcon != null &&
+        resolved.localIcon!.isNotEmpty) {
+      ref.read(appIconsProvider.notifier).putAll({
+        resolved.iconCacheKey: resolved.localIcon!,
+      });
+    }
+    return resolved;
+  }
+
+  ProcessRule addInstalledApp(
+    InstalledApp app, {
+    ProcessTargetKind? targetKind,
+    String? targetValue,
+    ProcessFaultPolicy onFault = ProcessFaultPolicy.block,
+    String? aiAppId,
+  }) {
+    final current = ref.read(processRoutingSettingProvider);
+    final appProcSet = {for (final p in app.processes) p.toLowerCase()};
+    final existing = current.rules.where((r) {
+      if (aiAppId != null && r.aiAppId == aiAppId) {
+        return true;
+      }
+      if (r.appTargetKind == app.targetKind &&
+          r.appTargetValue?.toLowerCase() == app.targetValue.toLowerCase()) {
+        return true;
+      }
+      return r.processes.isNotEmpty &&
+          r.processes.any(
+            (p) =>
+                p.kind == ProcessMatchKind.name &&
+                appProcSet.contains(p.pattern.toLowerCase()),
+          );
+    }).firstOrNull;
+
+    final entries = <ProcessEntry>[];
+    final seen = <String>{};
+    for (final proc in app.processes) {
+      final cleaned = normalizeProcessPattern(proc);
+      if (cleaned.isNotEmpty && seen.add(cleaned.toLowerCase())) {
+        entries.add(
+          ProcessEntry(pattern: cleaned, kind: ProcessMatchKind.name),
+        );
+      }
+    }
+    if (entries.isEmpty && app.targetKind == 'exe') {
+      final base = basenameOfWindowsPath(app.targetValue);
+      if (base.isNotEmpty) {
+        entries.add(ProcessEntry(pattern: base, kind: ProcessMatchKind.name));
+      }
+    }
+
+    final resolvedKind = targetKind ?? ProcessTargetKind.defaultProxy;
+    final rule = existing != null
+        ? existing.copyWith(
+            enabled: true,
+            processes: entries.isNotEmpty ? entries : existing.processes,
+            appTargetKind: app.targetKind,
+            appTargetValue: app.targetValue,
+            appInstallDir: app.installDir ?? existing.appInstallDir,
+            aiAppId: aiAppId ?? existing.aiAppId,
+          )
+        : ProcessRule(
+            id: aiAppId != null ? 'aiapp_$aiAppId' : snowflake.id.toString(),
+            name: app.name,
+            enabled: true,
+            processes: entries,
+            targetKind: resolvedKind,
+            targetValue: targetValue,
+            onFault: onFault,
+            resetOnChange: true,
+            aiAppId: aiAppId,
+            appTargetKind: app.targetKind,
+            appTargetValue: app.targetValue,
+            appInstallDir: app.installDir,
+          );
+
+    if (app.localIcon != null && app.localIcon!.isNotEmpty) {
+      ref.read(appIconsProvider.notifier).putAll({
+        app.iconCacheKey: app.localIcon!,
+      });
+    } else if (app.targetValue.isNotEmpty) {
+      unawaited(
+        ensureIconsForTargets([
+          (
+            key: app.iconCacheKey,
+            targetKind: app.targetKind,
+            targetValue: app.targetValue,
+          ),
+        ]),
+      );
+    }
+
+    saveProcessRule(rule);
+    if (!ref.read(processRoutingSettingProvider).enabled &&
+        system.supportsProcessRouting) {
+      setMasterEnabled(true);
+    }
+    return rule;
+  }
+
+  void updateRuleTarget(
+    String ruleId, {
+    required ProcessTargetKind targetKind,
+    String? targetValue,
+  }) {
+    final current = ref.read(processRoutingSettingProvider);
+    final target = current.rules.where((item) => item.id == ruleId).firstOrNull;
+    if (target == null) {
+      return;
+    }
+    saveProcessRule(
+      target.copyWith(
+        targetKind: targetKind,
+        targetValue: switch (targetKind) {
+          ProcessTargetKind.proxy || ProcessTargetKind.listener => targetValue,
+          _ => null,
+        },
+      ),
+    );
+  }
+
+  void toggleRuleFaultPolicy(String ruleId) {
+    final current = ref.read(processRoutingSettingProvider);
+    final target = current.rules.where((item) => item.id == ruleId).firstOrNull;
+    if (target == null) {
+      return;
+    }
+    final nextFault = target.onFault == ProcessFaultPolicy.block
+        ? ProcessFaultPolicy.direct
+        : ProcessFaultPolicy.block;
+    saveProcessRule(target.copyWith(onFault: nextFault));
+  }
+
+  Future<String> launchRuleApp(ProcessRule rule) async {
+    if (!system.supportsProcessRouting) {
+      throw MessageException(
+        system.isWindowsArm64
+            ? currentAppLocalizations.procArm64Unsupported
+            : currentAppLocalizations.procWindowsOnly,
+      );
+    }
+    final target = resolveAppTargetForRule(rule);
+    if (target == null) {
+      throw MessageException('${rule.name} is not installed');
+    }
+    if (!rule.enabled) {
+      saveProcessRule(rule.copyWith(enabled: true));
+    }
+    if (!ref.read(processRoutingSettingProvider).enabled) {
+      setMasterEnabled(true);
+    }
+    final procNames = [
+      for (final p in rule.processes) basenameOfWindowsPath(p.pattern),
+    ];
+    return _bridge.launchAiApp(
+      processes: procNames,
+      targetKind: target.targetKind,
+      targetValue: target.targetValue,
+    );
   }
 
   ProcSyncSnapshot _tunSnapshot() {

@@ -1340,7 +1340,9 @@
   "procSelectedCount": "Added ({count})",
   "@procSelectedCount": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "procErrRuleNameEmpty": "Rule name cannot be empty",
@@ -1387,8 +1389,29 @@
   "listenerSummary": "{port} · {count} inbounds",
   "@listenerSummary": {
     "placeholders": {
-      "port": {"type": "int"},
-      "count": {"type": "int"}
+      "port": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
     }
-  }
+  },
+  "appsHub": "Apps",
+  "appsAdd": "Add App",
+  "appsAdded": "Added",
+  "appsCustomRule": "Custom Process Rule",
+  "appsRecommended": "Recommended AI Apps",
+  "appsUpload": "Upload",
+  "appsDownload": "Download",
+  "appsConns": "Conns",
+  "appsEmpty": "No routed apps yet. Click + to add any installed app.",
+  "appsSearchHint": "Search installed apps, Store apps, or executables",
+  "appsFilterAll": "All",
+  "appsFilterDesktop": "Desktop",
+  "appsFilterStore": "Store",
+  "appsFilterRunning": "Running",
+  "appsFilterAi": "AI Tools",
+  "appsBrowseCustom": "Browse .exe",
+  "appsSelectRoute": "Select Outbound"
 }

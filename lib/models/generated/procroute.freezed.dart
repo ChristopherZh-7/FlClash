@@ -1159,7 +1159,7 @@ as ProcessMatchKind,
 /// @nodoc
 mixin _$ProcessRule {
 
- String get id; String get name; bool get enabled; List<ProcessEntry> get processes; ProcessTargetKind get targetKind; String? get targetValue; ProcessFaultPolicy get onFault; bool get resetOnChange; List<String> get learnedPaths; String? get aiAppId;
+ String get id; String get name; bool get enabled; List<ProcessEntry> get processes; ProcessTargetKind get targetKind; String? get targetValue; ProcessFaultPolicy get onFault; bool get resetOnChange; List<String> get learnedPaths; String? get aiAppId; String? get appTargetKind; String? get appTargetValue; String? get appInstallDir;
 /// Create a copy of ProcessRule
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -1173,20 +1173,20 @@ $ProcessRuleCopyWith<ProcessRule> get copyWith => _$ProcessRuleCopyWithImpl<Proc
 @override
 bool operator ==(Object other) {
   final _this = this as ProcessRule;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProcessRule&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.enabled, _this.enabled) || other.enabled == _this.enabled)&&const DeepCollectionEquality().equals(other.processes, _this.processes)&&(identical(other.targetKind, _this.targetKind) || other.targetKind == _this.targetKind)&&(identical(other.targetValue, _this.targetValue) || other.targetValue == _this.targetValue)&&(identical(other.onFault, _this.onFault) || other.onFault == _this.onFault)&&(identical(other.resetOnChange, _this.resetOnChange) || other.resetOnChange == _this.resetOnChange)&&const DeepCollectionEquality().equals(other.learnedPaths, _this.learnedPaths)&&(identical(other.aiAppId, _this.aiAppId) || other.aiAppId == _this.aiAppId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProcessRule&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.enabled, _this.enabled) || other.enabled == _this.enabled)&&const DeepCollectionEquality().equals(other.processes, _this.processes)&&(identical(other.targetKind, _this.targetKind) || other.targetKind == _this.targetKind)&&(identical(other.targetValue, _this.targetValue) || other.targetValue == _this.targetValue)&&(identical(other.onFault, _this.onFault) || other.onFault == _this.onFault)&&(identical(other.resetOnChange, _this.resetOnChange) || other.resetOnChange == _this.resetOnChange)&&const DeepCollectionEquality().equals(other.learnedPaths, _this.learnedPaths)&&(identical(other.aiAppId, _this.aiAppId) || other.aiAppId == _this.aiAppId)&&(identical(other.appTargetKind, _this.appTargetKind) || other.appTargetKind == _this.appTargetKind)&&(identical(other.appTargetValue, _this.appTargetValue) || other.appTargetValue == _this.appTargetValue)&&(identical(other.appInstallDir, _this.appInstallDir) || other.appInstallDir == _this.appInstallDir));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as ProcessRule;
-  return Object.hash(runtimeType,_this.id,_this.name,_this.enabled,const DeepCollectionEquality().hash(_this.processes),_this.targetKind,_this.targetValue,_this.onFault,_this.resetOnChange,const DeepCollectionEquality().hash(_this.learnedPaths),_this.aiAppId);
+  return Object.hash(runtimeType,_this.id,_this.name,_this.enabled,const DeepCollectionEquality().hash(_this.processes),_this.targetKind,_this.targetValue,_this.onFault,_this.resetOnChange,const DeepCollectionEquality().hash(_this.learnedPaths),_this.aiAppId,_this.appTargetKind,_this.appTargetValue,_this.appInstallDir);
 }
 
 @override
 String toString() {
   final _this = this as ProcessRule;
-  return 'ProcessRule(id: ${_this.id}, name: ${_this.name}, enabled: ${_this.enabled}, processes: ${_this.processes}, targetKind: ${_this.targetKind}, targetValue: ${_this.targetValue}, onFault: ${_this.onFault}, resetOnChange: ${_this.resetOnChange}, learnedPaths: ${_this.learnedPaths}, aiAppId: ${_this.aiAppId})';
+  return 'ProcessRule(id: ${_this.id}, name: ${_this.name}, enabled: ${_this.enabled}, processes: ${_this.processes}, targetKind: ${_this.targetKind}, targetValue: ${_this.targetValue}, onFault: ${_this.onFault}, resetOnChange: ${_this.resetOnChange}, learnedPaths: ${_this.learnedPaths}, aiAppId: ${_this.aiAppId}, appTargetKind: ${_this.appTargetKind}, appTargetValue: ${_this.appTargetValue}, appInstallDir: ${_this.appInstallDir})';
 }
 
 
@@ -1197,7 +1197,7 @@ abstract mixin class $ProcessRuleCopyWith<$Res>  {
   factory $ProcessRuleCopyWith(ProcessRule value, $Res Function(ProcessRule) _then) = _$ProcessRuleCopyWithImpl;
 @useResult
 $Res call({
- String id, String name, bool enabled, List<ProcessEntry> processes, ProcessTargetKind targetKind, String? targetValue, ProcessFaultPolicy onFault, bool resetOnChange, List<String> learnedPaths, String? aiAppId
+ String id, String name, bool enabled, List<ProcessEntry> processes, ProcessTargetKind targetKind, String? targetValue, ProcessFaultPolicy onFault, bool resetOnChange, List<String> learnedPaths, String? aiAppId, String? appTargetKind, String? appTargetValue, String? appInstallDir
 });
 
 
@@ -1214,7 +1214,7 @@ class _$ProcessRuleCopyWithImpl<$Res>
 
 /// Create a copy of ProcessRule
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? enabled = null,Object? processes = null,Object? targetKind = null,Object? targetValue = freezed,Object? onFault = null,Object? resetOnChange = null,Object? learnedPaths = null,Object? aiAppId = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? enabled = null,Object? processes = null,Object? targetKind = null,Object? targetValue = freezed,Object? onFault = null,Object? resetOnChange = null,Object? learnedPaths = null,Object? aiAppId = freezed,Object? appTargetKind = freezed,Object? appTargetValue = freezed,Object? appInstallDir = freezed,}) {
   return _then(ProcessRule(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -1226,6 +1226,9 @@ as String?,onFault: null == onFault ? _self.onFault : onFault // ignore: cast_nu
 as ProcessFaultPolicy,resetOnChange: null == resetOnChange ? _self.resetOnChange : resetOnChange // ignore: cast_nullable_to_non_nullable
 as bool,learnedPaths: null == learnedPaths ? _self.learnedPaths : learnedPaths // ignore: cast_nullable_to_non_nullable
 as List<String>,aiAppId: freezed == aiAppId ? _self.aiAppId : aiAppId // ignore: cast_nullable_to_non_nullable
+as String?,appTargetKind: freezed == appTargetKind ? _self.appTargetKind : appTargetKind // ignore: cast_nullable_to_non_nullable
+as String?,appTargetValue: freezed == appTargetValue ? _self.appTargetValue : appTargetValue // ignore: cast_nullable_to_non_nullable
+as String?,appInstallDir: freezed == appInstallDir ? _self.appInstallDir : appInstallDir // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }
@@ -1311,10 +1314,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  bool enabled,  List<ProcessEntry> processes,  ProcessTargetKind targetKind,  String? targetValue,  ProcessFaultPolicy onFault,  bool resetOnChange,  List<String> learnedPaths,  String? aiAppId)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  bool enabled,  List<ProcessEntry> processes,  ProcessTargetKind targetKind,  String? targetValue,  ProcessFaultPolicy onFault,  bool resetOnChange,  List<String> learnedPaths,  String? aiAppId,  String? appTargetKind,  String? appTargetValue,  String? appInstallDir)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ProcessRule() when $default != null:
-return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKind,_that.targetValue,_that.onFault,_that.resetOnChange,_that.learnedPaths,_that.aiAppId);case _:
+return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKind,_that.targetValue,_that.onFault,_that.resetOnChange,_that.learnedPaths,_that.aiAppId,_that.appTargetKind,_that.appTargetValue,_that.appInstallDir);case _:
   return orElse();
 
 }
@@ -1332,10 +1335,10 @@ return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKi
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  bool enabled,  List<ProcessEntry> processes,  ProcessTargetKind targetKind,  String? targetValue,  ProcessFaultPolicy onFault,  bool resetOnChange,  List<String> learnedPaths,  String? aiAppId)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  bool enabled,  List<ProcessEntry> processes,  ProcessTargetKind targetKind,  String? targetValue,  ProcessFaultPolicy onFault,  bool resetOnChange,  List<String> learnedPaths,  String? aiAppId,  String? appTargetKind,  String? appTargetValue,  String? appInstallDir)  $default,) {final _that = this;
 switch (_that) {
 case _ProcessRule():
-return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKind,_that.targetValue,_that.onFault,_that.resetOnChange,_that.learnedPaths,_that.aiAppId);case _:
+return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKind,_that.targetValue,_that.onFault,_that.resetOnChange,_that.learnedPaths,_that.aiAppId,_that.appTargetKind,_that.appTargetValue,_that.appInstallDir);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -1352,10 +1355,10 @@ return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKi
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  bool enabled,  List<ProcessEntry> processes,  ProcessTargetKind targetKind,  String? targetValue,  ProcessFaultPolicy onFault,  bool resetOnChange,  List<String> learnedPaths,  String? aiAppId)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  bool enabled,  List<ProcessEntry> processes,  ProcessTargetKind targetKind,  String? targetValue,  ProcessFaultPolicy onFault,  bool resetOnChange,  List<String> learnedPaths,  String? aiAppId,  String? appTargetKind,  String? appTargetValue,  String? appInstallDir)?  $default,) {final _that = this;
 switch (_that) {
 case _ProcessRule() when $default != null:
-return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKind,_that.targetValue,_that.onFault,_that.resetOnChange,_that.learnedPaths,_that.aiAppId);case _:
+return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKind,_that.targetValue,_that.onFault,_that.resetOnChange,_that.learnedPaths,_that.aiAppId,_that.appTargetKind,_that.appTargetValue,_that.appInstallDir);case _:
   return null;
 
 }
@@ -1367,7 +1370,7 @@ return $default(_that.id,_that.name,_that.enabled,_that.processes,_that.targetKi
 @JsonSerializable()
 
 class _ProcessRule implements ProcessRule {
-  const _ProcessRule({required this.id, required this.name, this.enabled = true,  List<ProcessEntry> processes = const [], this.targetKind = ProcessTargetKind.defaultProxy, this.targetValue, this.onFault = ProcessFaultPolicy.direct, this.resetOnChange = true,  List<String> learnedPaths = const [], this.aiAppId}): _processes = processes,_learnedPaths = learnedPaths;
+  const _ProcessRule({required this.id, required this.name, this.enabled = true,  List<ProcessEntry> processes = const [], this.targetKind = ProcessTargetKind.defaultProxy, this.targetValue, this.onFault = ProcessFaultPolicy.direct, this.resetOnChange = true,  List<String> learnedPaths = const [], this.aiAppId, this.appTargetKind, this.appTargetValue, this.appInstallDir}): _processes = processes,_learnedPaths = learnedPaths;
   factory _ProcessRule.fromJson(Map<String, dynamic> json) => _$ProcessRuleFromJson(json);
 
 @override final  String id;
@@ -1392,6 +1395,9 @@ class _ProcessRule implements ProcessRule {
 }
 
 @override final  String? aiAppId;
+@override final  String? appTargetKind;
+@override final  String? appTargetValue;
+@override final  String? appInstallDir;
 
 /// Create a copy of ProcessRule
 /// with the given fields replaced by the non-null parameter values.
@@ -1406,18 +1412,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProcessRule&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.enabled, enabled) || other.enabled == enabled)&&const DeepCollectionEquality().equals(other.processes, _processes)&&(identical(other.targetKind, targetKind) || other.targetKind == targetKind)&&(identical(other.targetValue, targetValue) || other.targetValue == targetValue)&&(identical(other.onFault, onFault) || other.onFault == onFault)&&(identical(other.resetOnChange, resetOnChange) || other.resetOnChange == resetOnChange)&&const DeepCollectionEquality().equals(other.learnedPaths, _learnedPaths)&&(identical(other.aiAppId, aiAppId) || other.aiAppId == aiAppId));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProcessRule&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.enabled, enabled) || other.enabled == enabled)&&const DeepCollectionEquality().equals(other.processes, _processes)&&(identical(other.targetKind, targetKind) || other.targetKind == targetKind)&&(identical(other.targetValue, targetValue) || other.targetValue == targetValue)&&(identical(other.onFault, onFault) || other.onFault == onFault)&&(identical(other.resetOnChange, resetOnChange) || other.resetOnChange == resetOnChange)&&const DeepCollectionEquality().equals(other.learnedPaths, _learnedPaths)&&(identical(other.aiAppId, aiAppId) || other.aiAppId == aiAppId)&&(identical(other.appTargetKind, appTargetKind) || other.appTargetKind == appTargetKind)&&(identical(other.appTargetValue, appTargetValue) || other.appTargetValue == appTargetValue)&&(identical(other.appInstallDir, appInstallDir) || other.appInstallDir == appInstallDir));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,name,enabled,const DeepCollectionEquality().hash(_processes),targetKind,targetValue,onFault,resetOnChange,const DeepCollectionEquality().hash(_learnedPaths),aiAppId);
+    return Object.hash(runtimeType,id,name,enabled,const DeepCollectionEquality().hash(_processes),targetKind,targetValue,onFault,resetOnChange,const DeepCollectionEquality().hash(_learnedPaths),aiAppId,appTargetKind,appTargetValue,appInstallDir);
 }
 
 @override
 String toString() {
-    return 'ProcessRule(id: $id, name: $name, enabled: $enabled, processes: $processes, targetKind: $targetKind, targetValue: $targetValue, onFault: $onFault, resetOnChange: $resetOnChange, learnedPaths: $learnedPaths, aiAppId: $aiAppId)';
+    return 'ProcessRule(id: $id, name: $name, enabled: $enabled, processes: $processes, targetKind: $targetKind, targetValue: $targetValue, onFault: $onFault, resetOnChange: $resetOnChange, learnedPaths: $learnedPaths, aiAppId: $aiAppId, appTargetKind: $appTargetKind, appTargetValue: $appTargetValue, appInstallDir: $appInstallDir)';
 }
 
 
@@ -1428,7 +1434,7 @@ abstract mixin class _$ProcessRuleCopyWith<$Res> implements $ProcessRuleCopyWith
   factory _$ProcessRuleCopyWith(_ProcessRule value, $Res Function(_ProcessRule) _then) = __$ProcessRuleCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name, bool enabled, List<ProcessEntry> processes, ProcessTargetKind targetKind, String? targetValue, ProcessFaultPolicy onFault, bool resetOnChange, List<String> learnedPaths, String? aiAppId
+ String id, String name, bool enabled, List<ProcessEntry> processes, ProcessTargetKind targetKind, String? targetValue, ProcessFaultPolicy onFault, bool resetOnChange, List<String> learnedPaths, String? aiAppId, String? appTargetKind, String? appTargetValue, String? appInstallDir
 });
 
 
@@ -1445,7 +1451,7 @@ class __$ProcessRuleCopyWithImpl<$Res>
 
 /// Create a copy of ProcessRule
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? enabled = null,Object? processes = null,Object? targetKind = null,Object? targetValue = freezed,Object? onFault = null,Object? resetOnChange = null,Object? learnedPaths = null,Object? aiAppId = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? enabled = null,Object? processes = null,Object? targetKind = null,Object? targetValue = freezed,Object? onFault = null,Object? resetOnChange = null,Object? learnedPaths = null,Object? aiAppId = freezed,Object? appTargetKind = freezed,Object? appTargetValue = freezed,Object? appInstallDir = freezed,}) {
   return _then(_ProcessRule(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -1457,6 +1463,9 @@ as String?,onFault: null == onFault ? _self.onFault : onFault // ignore: cast_nu
 as ProcessFaultPolicy,resetOnChange: null == resetOnChange ? _self.resetOnChange : resetOnChange // ignore: cast_nullable_to_non_nullable
 as bool,learnedPaths: null == learnedPaths ? _self._learnedPaths : learnedPaths // ignore: cast_nullable_to_non_nullable
 as List<String>,aiAppId: freezed == aiAppId ? _self.aiAppId : aiAppId // ignore: cast_nullable_to_non_nullable
+as String?,appTargetKind: freezed == appTargetKind ? _self.appTargetKind : appTargetKind // ignore: cast_nullable_to_non_nullable
+as String?,appTargetValue: freezed == appTargetValue ? _self.appTargetValue : appTargetValue // ignore: cast_nullable_to_non_nullable
+as String?,appInstallDir: freezed == appInstallDir ? _self.appInstallDir : appInstallDir // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }

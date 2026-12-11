@@ -105,6 +105,9 @@ abstract class ProcessRule with _$ProcessRule {
     @Default(true) bool resetOnChange,
     @Default([]) List<String> learnedPaths,
     String? aiAppId,
+    String? appTargetKind,
+    String? appTargetValue,
+    String? appInstallDir,
   }) = _ProcessRule;
 
   factory ProcessRule.fromJson(Map<String, Object?> json) =>
@@ -294,4 +297,64 @@ abstract class AiAppDetectResult with _$AiAppDetectResult {
 
   factory AiAppDetectResult.fromJson(Map<String, Object?> json) =>
       _$AiAppDetectResultFromJson(json);
+}
+
+class InstalledApp {
+  final String id;
+  final String name;
+  final String source;
+  final String targetKind;
+  final String targetValue;
+  final String? installDir;
+  final List<String> processes;
+  final bool running;
+  final String? localIcon;
+
+  const InstalledApp({
+    required this.id,
+    required this.name,
+    required this.source,
+    required this.targetKind,
+    required this.targetValue,
+    this.installDir,
+    this.processes = const [],
+    this.running = false,
+    this.localIcon,
+  });
+
+  String get iconCacheKey =>
+      '${targetKind.toLowerCase()}:${targetValue.toLowerCase()}';
+
+  factory InstalledApp.fromJson(Map<String, Object?> json) {
+    final rawProcs = json['processes'] as List<dynamic>? ?? const [];
+    return InstalledApp(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      source: json['source'] as String? ?? 'startMenu',
+      targetKind: json['targetKind'] as String? ?? 'exe',
+      targetValue: json['targetValue'] as String? ?? '',
+      installDir: json['installDir'] as String?,
+      processes: [for (final item in rawProcs) item.toString()],
+      running: json['running'] as bool? ?? false,
+      localIcon: json['localIcon'] as String?,
+    );
+  }
+}
+
+class AppTrafficStats {
+  final int uploadBytes;
+  final int downloadBytes;
+  final int connections;
+  final int upBps;
+  final int downBps;
+
+  const AppTrafficStats({
+    this.uploadBytes = 0,
+    this.downloadBytes = 0,
+    this.connections = 0,
+    this.upBps = 0,
+    this.downBps = 0,
+  });
+
+  static const zero = AppTrafficStats();
 }

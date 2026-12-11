@@ -1237,5 +1237,22 @@
   "procArm64TunRunning": "ARM64 native TUN process routing is active.",
   "procEnableTun": "Enable TUN",
   "listenerDefaultName": "기본 리스너",
-  "listenerSummary": "{port} · 인바운드 {count}개"
+  "listenerSummary": "{port} · 인바운드 {count}개",
+  "appsHub": "Apps",
+  "appsAdd": "Add App",
+  "appsAdded": "Added",
+  "appsCustomRule": "Custom Process Rule",
+  "appsRecommended": "Recommended AI Apps",
+  "appsUpload": "Upload",
+  "appsDownload": "Download",
+  "appsConns": "Conns",
+  "appsEmpty": "No routed apps yet. Click + to add any installed app.",
+  "appsSearchHint": "Search installed apps, Store apps, or executables",
+  "appsFilterAll": "All",
+  "appsFilterDesktop": "Desktop",
+  "appsFilterStore": "Store",
+  "appsFilterRunning": "Running",
+  "appsFilterAi": "AI Tools",
+  "appsBrowseCustom": "Browse .exe",
+  "appsSelectRoute": "Select Outbound"
 }

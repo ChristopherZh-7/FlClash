@@ -7541,6 +7541,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{port} · {count} inbounds'**
   String listenerSummary(int port, int count);
+
+  /// No description provided for @appsHub.
+  ///
+  /// In en, this message translates to:
+  /// **'Apps'**
+  String get appsHub;
+
+  /// No description provided for @appsAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add App'**
+  String get appsAdd;
+
+  /// No description provided for @appsAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added'**
+  String get appsAdded;
+
+  /// No description provided for @appsCustomRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Process Rule'**
+  String get appsCustomRule;
+
+  /// No description provided for @appsRecommended.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended AI Apps'**
+  String get appsRecommended;
+
+  /// No description provided for @appsUpload.
+  ///
+  /// In en, this message translates to:
+  /// **'Upload'**
+  String get appsUpload;
+
+  /// No description provided for @appsDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get appsDownload;
+
+  /// No description provided for @appsConns.
+  ///
+  /// In en, this message translates to:
+  /// **'Conns'**
+  String get appsConns;
+
+  /// No description provided for @appsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No routed apps yet. Click + to add any installed app.'**
+  String get appsEmpty;
+
+  /// No description provided for @appsSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search installed apps, Store apps, or executables'**
+  String get appsSearchHint;
+
+  /// No description provided for @appsFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get appsFilterAll;
+
+  /// No description provided for @appsFilterDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Desktop'**
+  String get appsFilterDesktop;
+
+  /// No description provided for @appsFilterStore.
+  ///
+  /// In en, this message translates to:
+  /// **'Store'**
+  String get appsFilterStore;
+
+  /// No description provided for @appsFilterRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get appsFilterRunning;
+
+  /// No description provided for @appsFilterAi.
+  ///
+  /// In en, this message translates to:
+  /// **'AI Tools'**
+  String get appsFilterAi;
+
+  /// No description provided for @appsBrowseCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse .exe'**
+  String get appsBrowseCustom;
+
+  /// No description provided for @appsSelectRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Select Outbound'**
+  String get appsSelectRoute;
 }
 
 class _AppLocalizationsDelegate

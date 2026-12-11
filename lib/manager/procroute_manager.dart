@@ -113,14 +113,11 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
   void _onPageChanged(PageLabel page) {
     _resyncTimers();
     final action = ref.read(procRouteActionProvider.notifier);
-    if (page == PageLabel.processRouting) {
-      if (system.supportsProcessRouting) {
-        unawaited(action.refreshRunningProcesses());
-        unawaited(action.syncNow(fetchFlows: true));
-      }
-    } else if (page == PageLabel.aiApps) {
+    if (page == PageLabel.processRouting || page == PageLabel.aiApps) {
+      unawaited(action.refreshInstalledApps());
       unawaited(action.refreshAiAppsDetection());
       if (system.supportsProcessRouting) {
+        unawaited(action.refreshRunningProcesses());
         unawaited(action.syncNow(fetchFlows: true));
       }
     } else if (page == PageLabel.listeners) {
@@ -150,9 +147,11 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
         if (!mounted) {
           return;
         }
+        final pageNow = ref.read(currentPageLabelProvider);
         final fetchFlows =
             ref.read(processRoutingSettingProvider).enabled ||
-            ref.read(currentPageLabelProvider) == PageLabel.processRouting;
+            pageNow == PageLabel.processRouting ||
+            pageNow == PageLabel.aiApps;
         unawaited(
           ref
               .read(procRouteActionProvider.notifier)
@@ -170,9 +169,11 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
         if (!mounted) {
           return;
         }
-        unawaited(
-          ref.read(procRouteActionProvider.notifier).refreshAiAppsDetection(),
-        );
+        final action = ref.read(procRouteActionProvider.notifier);
+        unawaited(action.refreshAiAppsDetection());
+        if (system.supportsProcessRouting) {
+          unawaited(action.refreshRunningProcesses());
+        }
       });
     } else {
       _aiAppsTimer?.cancel();

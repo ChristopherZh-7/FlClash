@@ -105,6 +105,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 windows = { version = "0.62", features = [
   "ApplicationModel",
+  "ApplicationModel_Core",
   "Devices_WiFi",
   "Foundation",
   "Foundation_Collections",
@@ -112,6 +113,7 @@ windows = { version = "0.62", features = [
   "Security_Authorization_AppCapabilityAccess",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_UI_Shell",
 ] }

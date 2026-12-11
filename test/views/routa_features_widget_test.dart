@@ -30,6 +30,67 @@ class _FakeBridge implements ProcRouteBridge {
   int syncCalls = 0;
   ProcSyncSnapshot? nextSnapshot;
   Completer<List<RunningProcess>>? listProcessesGate;
+  List<InstalledApp> installedApps = const [
+    InstalledApp(
+      id: 'exe:c:\\apps\\antigravity\\antigravity.exe',
+      name: 'Antigravity',
+      source: 'startMenu',
+      targetKind: 'exe',
+      targetValue: r'C:\Apps\Antigravity\Antigravity.exe',
+      installDir: r'C:\Apps\Antigravity',
+      processes: ['Antigravity.exe', 'language_server.exe'],
+      running: true,
+    ),
+    InstalledApp(
+      id: 'aumid:openai.chatgpt_2p2nqsd0c76g0!app',
+      name: 'ChatGPT',
+      source: 'store',
+      targetKind: 'aumid',
+      targetValue: 'OpenAI.ChatGPT_2p2nqsd0c76g0!App',
+      installDir: r'C:\Program Files\WindowsApps\OpenAI.ChatGPT',
+      processes: ['ChatGPT.exe', 'Codex.exe'],
+      running: false,
+    ),
+    InstalledApp(
+      id: 'exe:c:\\program files\\discord\\discord.exe',
+      name: 'Discord',
+      source: 'startMenu',
+      targetKind: 'exe',
+      targetValue: r'C:\Program Files\Discord\Discord.exe',
+      installDir: r'C:\Program Files\Discord',
+      processes: ['Discord.exe'],
+      running: true,
+    ),
+    InstalledApp(
+      id: 'exe:c:\\apps\\telegram\\telegram.exe',
+      name: 'Telegram',
+      source: 'registry',
+      targetKind: 'exe',
+      targetValue: r'C:\Apps\Telegram\Telegram.exe',
+      installDir: r'C:\Apps\Telegram',
+      processes: ['Telegram.exe'],
+      running: false,
+    ),
+  ];
+
+  @override
+  Future<List<InstalledApp>> scanInstalledApps() async => installedApps;
+
+  @override
+  Future<InstalledApp?> resolveAppExecutables(String exePath) async =>
+      InstalledApp(
+        id: 'exe:${exePath.toLowerCase()}',
+        name: 'CustomTool',
+        source: 'custom',
+        targetKind: 'exe',
+        targetValue: exePath,
+        processes: const ['CustomTool.exe', 'CustomWorker.exe'],
+      );
+
+  @override
+  Future<Map<String, String>> extractAppIcons(
+    List<AppIconRequest> targets,
+  ) async => const {};
 
   @override
   Future<void> cleanupFilters() async {}
@@ -1165,6 +1226,117 @@ void main() {
         await tester.tap(find.text('OpenCode.exe'));
         await tester.pumpAndSettle();
         expect(find.text('OpenCode.exe'), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets(
+    'AppsView renders ProxyRouter-style app cards, live telemetry, inline route switching, and AppPickerDialog',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+
+      // Seed one routed app with active flows + one custom listener.
+      container
+          .read(procRouteActionProvider.notifier)
+          .saveListener(
+            const CustomListener(
+              id: 'listener_sg',
+              name: 'SG Mixed',
+              port: 7888,
+              type: ProxyListenerType.mixed,
+              targetMode: ListenerTargetMode.proxy,
+              targetProxy: 'SG 01',
+            ),
+          );
+      container
+          .read(procRouteActionProvider.notifier)
+          .saveProcessRule(
+            const ProcessRule(
+              id: 'rule_1',
+              name: 'Antigravity',
+              processes: [
+                ProcessEntry(
+                  pattern: 'Antigravity.exe',
+                  kind: ProcessMatchKind.name,
+                ),
+                ProcessEntry(
+                  pattern: 'language_server.exe',
+                  kind: ProcessMatchKind.name,
+                ),
+              ],
+              aiAppId: 'antigravity',
+            ),
+          );
+      container.read(procRouteActionProvider.notifier).setMasterEnabled(true);
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        _buildApp(container: container, navKey: navKey, home: const AppsView()),
+      );
+      await tester.pumpAndSettle();
+
+      // Card header, live traffic counters (4 KB up, 16 KB down, 1 conn), and recommended AI strip.
+      expect(find.text('Antigravity'), findsOneWidget);
+      expect(find.text(currentAppLocalizations.appsUpload), findsOneWidget);
+      expect(find.text(currentAppLocalizations.appsDownload), findsOneWidget);
+      expect(find.text(currentAppLocalizations.appsConns), findsOneWidget);
+      expect(find.text('1'), findsWidgets);
+
+      // Open inline outbound selector pill on the card and switch to Custom Listener.
+      await tester.tap(find.text(currentAppLocalizations.procTargetDefault));
+      await tester.pumpAndSettle();
+      expect(find.text('SG Mixed (:7888)'), findsOneWidget);
+      await tester.tap(find.text('SG Mixed (:7888)'));
+      await tester.pumpAndSettle();
+
+      final updatedRule = container
+          .read(processRoutingSettingProvider)
+          .rules
+          .single;
+      expect(updatedRule.targetKind, ProcessTargetKind.listener);
+      expect(updatedRule.targetValue, 'listener_sg');
+
+      if (system.isWindows) {
+        // Open ProxyRouter-style AppPickerDialog via the '+' primary action button.
+        await tester.tap(find.byTooltip(currentAppLocalizations.appsAdd));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Discord'), findsOneWidget);
+        expect(find.text('Telegram'), findsOneWidget);
+        expect(find.text('ChatGPT'), findsWidgets);
+
+        // Filter to Store apps only -> ChatGPT stays, Discord hides.
+        await tester.tap(find.text(currentAppLocalizations.appsFilterStore));
+        await tester.pumpAndSettle();
+        expect(find.text('Discord'), findsNothing);
+        expect(find.text('ChatGPT'), findsWidgets);
+
+        // Switch back to All, search for Discord, and add it.
+        await tester.tap(find.text(currentAppLocalizations.appsFilterAll));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(SearchField), 'Discord');
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(ListView),
+            matching: find.text('Discord'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Telegram'), findsNothing);
+
+        await tester.tap(find.text(currentAppLocalizations.add));
+        await tester.pumpAndSettle();
+
+        final rules = container.read(processRoutingSettingProvider).rules;
+        expect(rules.any((r) => r.name == 'Discord'), isTrue);
       }
     },
   );

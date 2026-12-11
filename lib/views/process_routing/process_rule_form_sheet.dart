@@ -216,6 +216,9 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
       resetOnChange: _resetOnChange,
       learnedPaths: widget.initial?.learnedPaths ?? const [],
       aiAppId: widget.initial?.aiAppId,
+      appTargetKind: widget.initial?.appTargetKind,
+      appTargetValue: widget.initial?.appTargetValue,
+      appInstallDir: widget.initial?.appInstallDir,
     );
     ref.read(procRouteActionProvider.notifier).saveProcessRule(rule);
     Navigator.of(context).pop(true);

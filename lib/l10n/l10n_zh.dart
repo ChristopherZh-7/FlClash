@@ -4044,4 +4044,55 @@ class AppLocalizationsZh extends AppLocalizations {
   String listenerSummary(int port, int count) {
     return '$port · 共 $count 个入站';
   }
+
+  @override
+  String get appsHub => '应用';
+
+  @override
+  String get appsAdd => '添加应用';
+
+  @override
+  String get appsAdded => '已添加';
+
+  @override
+  String get appsCustomRule => '自定义进程规则';
+
+  @override
+  String get appsRecommended => '推荐 AI 应用';
+
+  @override
+  String get appsUpload => '上传';
+
+  @override
+  String get appsDownload => '下载';
+
+  @override
+  String get appsConns => '连接';
+
+  @override
+  String get appsEmpty => '还没有添加分流应用，点击右上角 + 从已安装应用中选择。';
+
+  @override
+  String get appsSearchHint => '搜索已安装应用、商店应用或进程名';
+
+  @override
+  String get appsFilterAll => '全部';
+
+  @override
+  String get appsFilterDesktop => '桌面应用';
+
+  @override
+  String get appsFilterStore => '商店应用';
+
+  @override
+  String get appsFilterRunning => '运行中';
+
+  @override
+  String get appsFilterAi => 'AI 工具';
+
+  @override
+  String get appsBrowseCustom => '浏览 .exe';
+
+  @override
+  String get appsSelectRoute => '选择出口';
 }

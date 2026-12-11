@@ -1237,5 +1237,22 @@
   "procArm64TunRunning": "ARM64 原生 TUN 进程分流运行中。",
   "procEnableTun": "开启 TUN",
   "listenerDefaultName": "默认监听器",
-  "listenerSummary": "{port} · 共 {count} 个入站"
+  "listenerSummary": "{port} · 共 {count} 个入站",
+  "appsHub": "应用",
+  "appsAdd": "添加应用",
+  "appsAdded": "已添加",
+  "appsCustomRule": "自定义进程规则",
+  "appsRecommended": "推荐 AI 应用",
+  "appsUpload": "上传",
+  "appsDownload": "下载",
+  "appsConns": "连接",
+  "appsEmpty": "还没有添加分流应用，点击右上角 + 从已安装应用中选择。",
+  "appsSearchHint": "搜索已安装应用、商店应用或进程名",
+  "appsFilterAll": "全部",
+  "appsFilterDesktop": "桌面应用",
+  "appsFilterStore": "商店应用",
+  "appsFilterRunning": "运行中",
+  "appsFilterAi": "AI 工具",
+  "appsBrowseCustom": "浏览 .exe",
+  "appsSelectRoute": "选择出口"
 }

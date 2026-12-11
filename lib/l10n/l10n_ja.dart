@@ -4105,4 +4105,57 @@ class AppLocalizationsJa extends AppLocalizations {
   String listenerSummary(int port, int count) {
     return '$port · $count 件のインバウンド';
   }
+
+  @override
+  String get appsHub => 'Apps';
+
+  @override
+  String get appsAdd => 'Add App';
+
+  @override
+  String get appsAdded => 'Added';
+
+  @override
+  String get appsCustomRule => 'Custom Process Rule';
+
+  @override
+  String get appsRecommended => 'Recommended AI Apps';
+
+  @override
+  String get appsUpload => 'Upload';
+
+  @override
+  String get appsDownload => 'Download';
+
+  @override
+  String get appsConns => 'Conns';
+
+  @override
+  String get appsEmpty =>
+      'No routed apps yet. Click + to add any installed app.';
+
+  @override
+  String get appsSearchHint =>
+      'Search installed apps, Store apps, or executables';
+
+  @override
+  String get appsFilterAll => 'All';
+
+  @override
+  String get appsFilterDesktop => 'Desktop';
+
+  @override
+  String get appsFilterStore => 'Store';
+
+  @override
+  String get appsFilterRunning => 'Running';
+
+  @override
+  String get appsFilterAi => 'AI Tools';
+
+  @override
+  String get appsBrowseCustom => 'Browse .exe';
+
+  @override
+  String get appsSelectRoute => 'Select Outbound';
 }

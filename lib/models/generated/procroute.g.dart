@@ -153,6 +153,9 @@ _ProcessRule _$ProcessRuleFromJson(Map<String, dynamic> json) => _ProcessRule(
           .toList() ??
       const [],
   aiAppId: json['aiAppId'] as String?,
+  appTargetKind: json['appTargetKind'] as String?,
+  appTargetValue: json['appTargetValue'] as String?,
+  appInstallDir: json['appInstallDir'] as String?,
 );
 
 Map<String, dynamic> _$ProcessRuleToJson(_ProcessRule instance) =>
@@ -167,6 +170,9 @@ Map<String, dynamic> _$ProcessRuleToJson(_ProcessRule instance) =>
       'resetOnChange': instance.resetOnChange,
       'learnedPaths': instance.learnedPaths,
       'aiAppId': instance.aiAppId,
+      'appTargetKind': instance.appTargetKind,
+      'appTargetValue': instance.appTargetValue,
+      'appInstallDir': instance.appInstallDir,
     };
 
 const _$ProcessTargetKindEnumMap = {

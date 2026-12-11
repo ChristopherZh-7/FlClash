@@ -11,7 +11,7 @@ extension PageLabelL10n on PageLabel {
       PageLabel.dashboard => appLocalizations.dashboard,
       PageLabel.proxies => appLocalizations.proxies,
       PageLabel.listeners => appLocalizations.listeners,
-      PageLabel.aiApps => appLocalizations.aiApps,
+      PageLabel.aiApps => appLocalizations.appsHub,
       PageLabel.processRouting => appLocalizations.processRouting,
       PageLabel.profiles => appLocalizations.profiles,
       PageLabel.tools => appLocalizations.tools,

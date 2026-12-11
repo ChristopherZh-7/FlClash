@@ -70,6 +70,32 @@
         { "type": "exe", "path": "%USERPROFILE%\\.opencode\\bin\\opencode.exe" }
       ],
       "processes": ["OpenCode.exe", "opencode-cli.exe"]
+    },
+    {
+      "id": "windsurf",
+      "name": "Windsurf",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4Ij48cmVjdCB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHJ4PSIxMCIgZmlsbD0iIzBkOTQ4OCIvPjx0ZXh0IHg9IjI0IiB5PSIzMiIgZm9udC1mYW1pbHk9IkFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjIiIGZvbnQtd2VpZ2h0PSJib2xkIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5XPC90ZXh0Pjwvc3ZnPg==",
+      "download_url": "https://windsurf.com/download",
+      "test_url": "https://windsurf.com",
+      "on_fault": "Block",
+      "install": [
+        { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\Windsurf\\Windsurf.exe" },
+        { "type": "exe", "path": "%PROGRAMFILES%\\Windsurf\\Windsurf.exe" }
+      ],
+      "processes": ["Windsurf.exe", "language_server_windows_x64.exe"]
+    },
+    {
+      "id": "trae",
+      "name": "Trae",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4Ij48cmVjdCB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHJ4PSIxMCIgZmlsbD0iIzI1NjNlYiIvPjx0ZXh0IHg9IjI0IiB5PSIzMiIgZm9udC1mYW1pbHk9IkFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjIiIGZvbnQtd2VpZ2h0PSJib2xkIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5UPC90ZXh0Pjwvc3ZnPg==",
+      "download_url": "https://www.trae.ai/download",
+      "test_url": "https://www.trae.ai",
+      "on_fault": "Block",
+      "install": [
+        { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\Trae\\Trae.exe" },
+        { "type": "exe", "path": "%PROGRAMFILES%\\Trae\\Trae.exe" }
+      ],
+      "processes": ["Trae.exe"]
     }
   ]
 }

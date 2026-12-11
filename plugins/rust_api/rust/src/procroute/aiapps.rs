@@ -79,7 +79,7 @@ fn has_store_package(family: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn extract_local_icon(parsing_name: &str) -> Option<String> {
+pub(crate) fn extract_local_icon(parsing_name: &str) -> Option<String> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
 

@@ -34,20 +34,13 @@ class Navigation implements NavigationPort {
           builder: (_) => const ListenersView(),
           modes: [NavigationItemMode.desktop],
         ),
-      if (system.isWindows) ...[
+      if (system.isWindows)
         NavigationItem(
-          glyph: AppGlyphs.sparkle,
+          glyph: AppGlyphs.appsGrid,
           label: PageLabel.aiApps,
-          builder: (_) => const AiAppsView(),
+          builder: (_) => const AppsView(),
           modes: [NavigationItemMode.desktop],
         ),
-        NavigationItem(
-          glyph: AppGlyphs.split,
-          label: PageLabel.processRouting,
-          builder: (_) => const ProcessRoutingView(),
-          modes: [NavigationItemMode.desktop],
-        ),
-      ],
       NavigationItem(
         glyph: AppGlyphs.profiles,
         label: PageLabel.profiles,

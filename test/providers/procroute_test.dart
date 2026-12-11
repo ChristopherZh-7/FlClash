@@ -16,7 +16,25 @@ class _FakeProcRouteBridge implements ProcRouteBridge {
     confirmed: true,
   );
   List<AiAppDetectResult> detectResults = const [];
+  List<InstalledApp> installedApps = const [];
+  InstalledApp? resolvedCustomApp;
+  Map<String, String> extractedIcons = const {};
   String? launchedTarget;
+
+  @override
+  Future<List<InstalledApp>> scanInstalledApps() async => installedApps;
+
+  @override
+  Future<InstalledApp?> resolveAppExecutables(String exePath) async =>
+      resolvedCustomApp;
+
+  @override
+  Future<Map<String, String>> extractAppIcons(
+    List<AppIconRequest> targets,
+  ) async => {
+    for (final t in targets)
+      if (extractedIcons.containsKey(t.key)) t.key: extractedIcons[t.key]!,
+  };
 
   @override
   Future<void> cleanupFilters() async {}
@@ -319,6 +337,186 @@ void main() {
 
       await action.goodbyeOnExit();
       expect(bridge.goodbyeCalled, isFalse);
+    },
+  );
+
+  test(
+    'addInstalledApp groups companion exes, deduplicates, and updates target & fault policy',
+    () async {
+      final action = container.read(procRouteActionProvider.notifier);
+      const app = InstalledApp(
+        id: 'exe:c:\\apps\\antigravity\\antigravity.exe',
+        name: 'Antigravity',
+        source: 'startMenu',
+        targetKind: 'exe',
+        targetValue: r'C:\Apps\Antigravity\Antigravity.exe',
+        installDir: r'C:\Apps\Antigravity',
+        processes: [
+          'Antigravity.exe',
+          'language_server.exe',
+          'antigravity.exe',
+        ],
+        running: true,
+        localIcon: 'iVBORw0KGgo=',
+      );
+
+      final added = action.addInstalledApp(app);
+      expect(added.name, 'Antigravity');
+      expect(added.processes.map((p) => p.pattern).toList(), [
+        'Antigravity.exe',
+        'language_server.exe',
+      ]);
+      expect(added.appTargetKind, 'exe');
+      expect(added.appTargetValue, r'C:\Apps\Antigravity\Antigravity.exe');
+      expect(added.appInstallDir, r'C:\Apps\Antigravity');
+      expect(
+        container.read(appIconsProvider)[app.iconCacheKey],
+        'iVBORw0KGgo=',
+      );
+      expect(container.read(processRoutingSettingProvider).rules, hasLength(1));
+
+      // Re-adding the same installed app updates existing rule instead of duplicating.
+      final updated = action.addInstalledApp(
+        const InstalledApp(
+          id: 'exe:c:\\apps\\antigravity\\antigravity.exe',
+          name: 'Antigravity',
+          source: 'startMenu',
+          targetKind: 'exe',
+          targetValue: r'C:\Apps\Antigravity\Antigravity.exe',
+          installDir: r'C:\Apps\Antigravity',
+          processes: ['Antigravity.exe', 'language_server.exe', 'helper.exe'],
+          running: true,
+        ),
+      );
+      expect(updated.id, added.id);
+      expect(container.read(processRoutingSettingProvider).rules, hasLength(1));
+      expect(
+        container
+            .read(processRoutingSettingProvider)
+            .rules
+            .single
+            .processes
+            .length,
+        3,
+      );
+
+      // Inline target switching & fault policy toggle.
+      action.updateRuleTarget(
+        added.id,
+        targetKind: ProcessTargetKind.proxy,
+        targetValue: 'TW 01',
+      );
+      var rule = container.read(processRoutingSettingProvider).rules.single;
+      expect(rule.targetKind, ProcessTargetKind.proxy);
+      expect(rule.targetValue, 'TW 01');
+
+      action.updateRuleTarget(added.id, targetKind: ProcessTargetKind.block);
+      rule = container.read(processRoutingSettingProvider).rules.single;
+      expect(rule.targetKind, ProcessTargetKind.block);
+      expect(rule.targetValue, isNull);
+
+      expect(rule.onFault, ProcessFaultPolicy.block);
+      action.toggleRuleFaultPolicy(added.id);
+      rule = container.read(processRoutingSettingProvider).rules.single;
+      expect(rule.onFault, ProcessFaultPolicy.direct);
+      action.toggleRuleFaultPolicy(added.id);
+      rule = container.read(processRoutingSettingProvider).rules.single;
+      expect(rule.onFault, ProcessFaultPolicy.block);
+    },
+  );
+
+  test(
+    'computeAppTrafficStats combines WinDivert flows and Mihomo TUN trackers',
+    () {
+      const rule = ProcessRule(
+        id: 'app_chatgpt',
+        name: 'ChatGPT',
+        processes: [
+          ProcessEntry(pattern: 'ChatGPT.exe', kind: ProcessMatchKind.name),
+          ProcessEntry(pattern: 'Codex.exe', kind: ProcessMatchKind.name),
+        ],
+      );
+
+      // Case 1: x64 WinDivert flows with ruleId + rate
+      const snapshot = ProcSyncSnapshot(
+        component: 'running',
+        confirmed: true,
+        flows: [
+          ProcFlow(
+            pid: 100,
+            ruleId: 'app_chatgpt',
+            exePath: r'C:\Apps\ChatGPT.exe',
+            host: 'api.openai.com',
+            port: 443,
+            sent: 2048,
+            received: 8192,
+          ),
+          ProcFlow(
+            pid: 101,
+            ruleId: 'other_rule',
+            exePath: r'C:\Apps\Other.exe',
+            host: 'example.com',
+            port: 443,
+            sent: 99999,
+            received: 99999,
+          ),
+        ],
+        ruleRates: {
+          'app_chatgpt': ProcRuleRate(upBps: 512, downBps: 4096),
+        },
+      );
+      final statsWinDivert = computeAppTrafficStats(
+        rule,
+        snapshot: snapshot,
+        trackers: const [],
+      );
+      expect(statsWinDivert.uploadBytes, 2048);
+      expect(statsWinDivert.downloadBytes, 8192);
+      expect(statsWinDivert.connections, 1);
+      expect(statsWinDivert.upBps, 512);
+      expect(statsWinDivert.downBps, 4096);
+
+      // Case 2: ARM64 TUN trackers (no WinDivert flows) matching companion exe
+      final tunTrackers = [
+        TrackerInfo(
+          id: 't1',
+          upload: 1024,
+          download: 4096,
+          start: DateTime.now(),
+          metadata: const Metadata(
+            process: 'Codex.exe',
+            processPath: r'C:\Apps\Codex.exe',
+          ),
+          chains: const ['TW 01'],
+          rule: 'PROCESS-NAME,Codex.exe',
+          rulePayload: 'Codex.exe',
+          uploadSpeed: 128,
+          downloadSpeed: 1024,
+        ),
+        TrackerInfo(
+          id: 't2',
+          upload: 500,
+          download: 1500,
+          start: DateTime.now(),
+          metadata: const Metadata(
+            process: 'ChatGPT.exe',
+            processPath: r'C:\Apps\ChatGPT.exe',
+          ),
+          chains: const ['TW 01'],
+          rule: 'PROCESS-NAME,ChatGPT.exe',
+          rulePayload: 'ChatGPT.exe',
+        ),
+      ];
+      final statsTun = computeAppTrafficStats(
+        rule,
+        snapshot: const ProcSyncSnapshot(component: 'running', confirmed: true),
+        trackers: tunTrackers,
+      );
+      expect(statsTun.uploadBytes, 1524);
+      expect(statsTun.downloadBytes, 5596);
+      expect(statsTun.connections, 2);
+      expect(statsTun.upBps, 128);
+      expect(statsTun.downBps, 1024);
     },
   );
 }
