@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -44,7 +44,7 @@ fn is_noise_executable(exe_name: &str) -> bool {
     if is_self_process(&lower) {
         return true;
     }
-    const EXACT: [&str; 36] = [
+    const EXACT: &[&str] = &[
         "uninstall.exe",
         "uninst.exe",
         "unins000.exe",
@@ -53,19 +53,27 @@ fn is_noise_executable(exe_name: &str) -> bool {
         "installer.exe",
         "update.exe",
         "updater.exe",
+        "upgrade.exe",
         "squirrel.exe",
         "elevate.exe",
+        "elevate-shim.exe",
         "elevation_service.exe",
         "elevated_tracing_service.exe",
         "createdump.exe",
         "crashpad_handler.exe",
         "crashreporter.exe",
         "notification_helper.exe",
+        "notification_click_helper.exe",
         "openconsole.exe",
         "conhost.exe",
         "chrmstp.exe",
         "chrome_proxy.exe",
         "chrome_pwa_launcher.exe",
+        "msedge_proxy.exe",
+        "msedge_pwa_launcher.exe",
+        "ie_to_edge_stub.exe",
+        "pwahelper.exe",
+        "cookie_exporter.exe",
         "dictation-ducking.exe",
         "nacl64.exe",
         "dxsetup.exe",
@@ -80,7 +88,10 @@ fn is_noise_executable(exe_name: &str) -> bool {
         "rg.exe",
         "restartagent.exe",
         "appvcleaner.exe",
+        "appvlp.exe",
+        "integrator.exe",
         "logcollector.exe",
+        "cleanup_utils.exe",
     ];
     if EXACT.iter().any(|&x| x == lower) {
         return true;
@@ -89,11 +100,63 @@ fn is_noise_executable(exe_name: &str) -> bool {
         || lower.contains("uninstall")
         || lower.starts_with("vcredist")
         || lower.starts_with("crashpad")
+        || lower.starts_with("appvdllsurrogate")
+        || lower.starts_with("psexec")
+        || lower.starts_with("drvinst")
+        || lower.starts_with("setup_")
+        || lower.contains("webview2setup")
         || lower.ends_with("-setup.exe")
         || lower.ends_with("_setup.exe")
+        || lower.ends_with("setup.exe")
         || lower.ends_with("_updater.exe")
         || lower.ends_with("-updater.exe")
+        || lower.ends_with("update.exe")
+        || lower.ends_with("update_handler.exe")
         || lower.ends_with("installer.exe")
+        || lower.ends_with("_proxy.exe")
+}
+
+/// Generic shared CLI/runtime binaries that should NEVER be auto-attached as
+/// companion processes of an unrelated app (for example an Electron app
+/// bundling a private `node.exe` or `pwsh.exe`), because matching them by name
+/// would hijack every global `node.exe` / `pwsh.exe` process on the PC.
+/// They are still allowed when they ARE the app's own primary executable or
+/// match the app's own identity stem (e.g. `node.exe` for `Node.js`, `git.exe`
+/// for `Git`, `python.exe` for `Python`).
+fn is_generic_shared_runtime_exe(exe_name: &str) -> bool {
+    let lower = exe_name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "node.exe"
+            | "pwsh.exe"
+            | "python.exe"
+            | "pythonw.exe"
+            | "python3.exe"
+            | "java.exe"
+            | "javaw.exe"
+            | "bash.exe"
+            | "sh.exe"
+            | "zsh.exe"
+            | "git.exe"
+            | "ssh.exe"
+            | "scp.exe"
+            | "sftp.exe"
+            | "curl.exe"
+            | "wget.exe"
+            | "tar.exe"
+            | "7z.exe"
+            | "7za.exe"
+            | "aria2c.exe"
+            | "msedgewebview2.exe"
+            | "dart.exe"
+            | "dartvm.exe"
+            | "adb.exe"
+            | "esbuild.exe"
+            | "nginx.exe"
+            | "go.exe"
+            | "cargo.exe"
+            | "rustc.exe"
+    )
 }
 
 fn is_noise_shortcut_name(name: &str) -> bool {
@@ -112,14 +175,125 @@ fn is_noise_shortcut_name(name: &str) -> bool {
         || lower.contains("release notes")
         || lower.contains("developer command prompt")
         || lower.contains("developer powershell")
+        || lower.contains("language preferences")
+}
+
+fn normalize_path_key(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+fn is_version_segment(seg: &str) -> bool {
+    let s = seg.trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return false;
+    }
+    if s.starts_with("app-")
+        && s.as_bytes()
+            .get(4)
+            .is_some_and(|b| b.is_ascii_digit())
+    {
+        return true;
+    }
+    let body = s.strip_prefix('v').unwrap_or(&s);
+    body.as_bytes()
+        .first()
+        .is_some_and(|b| b.is_ascii_digit())
+        && body.contains('.')
+        && body
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+fn is_internal_app_subdir(seg: &str) -> bool {
+    let lower = seg.trim().to_ascii_lowercase();
+    if is_version_segment(&lower) {
+        return true;
+    }
+    matches!(
+        lower.as_str(),
+        "bin"
+            | "cmd"
+            | "app"
+            | "application"
+            | "current"
+            | "main"
+            | "root"
+            | "resources"
+            | "libexec"
+            | "lib"
+            | "x64"
+            | "x86"
+            | "win64"
+            | "win32"
+            | "amd64"
+            | "arm64"
+            | "client"
+            | "desktop"
+            | "runtime"
+            | "platform"
+            | "wslsettings"
+            | "office16"
+            | "office15"
+            | "office14"
+            | "office12"
+            | "office11"
+    )
+}
+
+fn is_multi_app_vendor_dir(dir: &Path) -> bool {
+    let Some(parent) = dir.parent() else {
+        return false;
+    };
+    let parent_norm = normalize_path_key(parent);
+    let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let name_lower = name.to_ascii_lowercase();
+
+    let is_program_container = [
+        std::env::var("ProgramFiles").ok(),
+        std::env::var("ProgramFiles(x86)").ok(),
+        std::env::var("LOCALAPPDATA")
+            .ok()
+            .map(|r| format!(r"{r}\Programs")),
+        std::env::var("ProgramData").ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|p| normalize_path_key(Path::new(&p)) == parent_norm);
+
+    if !is_program_container {
+        return false;
+    }
+
+    matches!(
+        name_lower.as_str(),
+        "microsoft"
+            | "google"
+            | "tencent"
+            | "netease"
+            | "vmware"
+            | "adobe"
+            | "jetbrains"
+            | "autodesk"
+            | "oracle"
+            | "valve"
+            | "epic games"
+            | "atlassian"
+            | "mozilla"
+            | "bytedance"
+            | "alibaba"
+            | "kingsoft"
+            | "python"
+            | "common files"
+    )
 }
 
 fn is_system_or_shared_dir(dir: &Path) -> bool {
-    let norm = dir
-        .to_string_lossy()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_ascii_lowercase();
+    let norm = normalize_path_key(dir);
     if norm.len() <= 3 {
         return true;
     }
@@ -153,11 +327,7 @@ fn is_system_or_shared_dir(dir: &Path) -> bool {
     ]
     .into_iter()
     .flatten()
-    .map(|p| {
-        p.replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_ascii_lowercase()
-    })
+    .map(|p| normalize_path_key(Path::new(&p)))
     .collect();
 
     if blocked_exact.iter().any(|b| b == &norm) {
@@ -166,11 +336,11 @@ fn is_system_or_shared_dir(dir: &Path) -> bool {
     if norm.ends_with(r"\windowsapps") || norm.ends_with(r"\bin") {
         return true;
     }
+    if is_multi_app_vendor_dir(dir) {
+        return true;
+    }
     if let Ok(sys_root) = std::env::var("SystemRoot") {
-        let sys_lower = sys_root
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_ascii_lowercase();
+        let sys_lower = normalize_path_key(Path::new(&sys_root));
         if norm == sys_lower || norm.starts_with(&format!(r"{sys_lower}\")) {
             return true;
         }
@@ -178,13 +348,140 @@ fn is_system_or_shared_dir(dir: &Path) -> bool {
     false
 }
 
+/// Checks whether a path belongs to installer caches, system services, shared
+/// WebView2/Office ClickToRun runtimes, or build caches that should never be
+/// surfaced as standalone user applications.
+fn is_non_app_background_path(path: &Path) -> bool {
+    let norm = normalize_path_key(path);
+    if let Ok(sys_root) = std::env::var("SystemRoot") {
+        let sys_lower = normalize_path_key(Path::new(&sys_root));
+        if norm == sys_lower || norm.starts_with(&format!(r"{sys_lower}\")) {
+            return true;
+        }
+    }
+    norm.contains(r"\package cache\")
+        || norm.contains(r"\common files\")
+        || norm.contains(r"\windows defender\")
+        || norm.contains(r"\edgewebview\")
+        || norm.contains(r"\systemapps\")
+        || norm.contains(r"\node_modules\")
+        || norm.contains(r"\.cache\")
+        || norm.contains(r"\appdata\local\temp\")
+        || norm.contains(r"\temp\")
+}
+
+/// Normalizes an executable's directory up to its canonical application install
+/// root so multiple shortcuts or sub-binaries of the same app (e.g. `Git\git-bash.exe`,
+/// `Git\git-cmd.exe`, `Git\cmd\git-gui.exe`; `Microsoft Office\root\Office16\WINWORD.EXE`
+/// & `EXCEL.EXE`; `WSL\wsl.exe` & `WSL\wslsettings\wslsettings.exe`;
+/// `WindowsApps\<Pkg>\Subdir\App.exe`) collapse cleanly into ONE app root.
+fn canonicalize_dir(dir: &Path) -> Option<PathBuf> {
+    let norm = normalize_path_key(dir);
+    if let Some(idx) = norm.find(r"\windowsapps\") {
+        let after_start = idx + r"\windowsapps\".len();
+        let raw_str = dir.to_string_lossy().replace('/', "\\");
+        if raw_str.len() >= after_start {
+            let rest = &raw_str[after_start..];
+            let pkg_end = rest.find('\\').unwrap_or(rest.len());
+            if pkg_end > 0 {
+                return Some(PathBuf::from(&raw_str[..after_start + pkg_end]));
+            }
+        }
+    }
+
+    let mut cur = dir.to_path_buf();
+    if is_system_or_shared_dir(&cur) {
+        return None;
+    }
+
+    for _ in 0..4 {
+        let seg = cur.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !is_internal_app_subdir(seg) {
+            break;
+        }
+        let Some(parent) = cur.parent() else {
+            break;
+        };
+        if is_system_or_shared_dir(parent) {
+            break;
+        }
+        cur = parent.to_path_buf();
+    }
+
+    if is_system_or_shared_dir(&cur) {
+        None
+    } else {
+        Some(cur)
+    }
+}
+
+pub(crate) fn canonical_app_root(exe_path: &Path) -> Option<PathBuf> {
+    canonicalize_dir(exe_path.parent()?)
+}
+
+fn infer_install_dir(exe_path: &Path) -> Option<PathBuf> {
+    canonical_app_root(exe_path)
+}
+
+fn collect_runtime_owner_stems(name: &str, install_dir: Option<&Path>) -> HashSet<String> {
+    let mut stems = HashSet::new();
+    let mut push_tokens = |s: &str| {
+        for tok in s
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|t| t.len() >= 2)
+        {
+            stems.insert(tok.to_ascii_lowercase());
+        }
+    };
+    push_tokens(name);
+    if let Some(dir) = install_dir.and_then(|d| d.file_name()).and_then(|n| n.to_str()) {
+        push_tokens(dir);
+    }
+    stems
+}
+
+fn collect_identity_stems(name: &str, install_dir: Option<&Path>, primaries: &[PathBuf]) -> HashSet<String> {
+    let mut stems = collect_runtime_owner_stems(name, install_dir);
+    for p in primaries {
+        if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+            for tok in stem
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|t| t.len() >= 2)
+            {
+                stems.insert(tok.to_ascii_lowercase());
+            }
+        }
+    }
+    stems
+}
+
+fn exe_matches_identity(exe_name: &str, identity_stems: &HashSet<String>) -> bool {
+    let stem = exe_name
+        .strip_suffix(".exe")
+        .or_else(|| exe_name.strip_suffix(".EXE"))
+        .unwrap_or(exe_name)
+        .to_ascii_lowercase();
+    if identity_stems.contains(&stem) {
+        return true;
+    }
+    identity_stems
+        .iter()
+        .any(|id| id.len() >= 3 && (stem.starts_with(id) || id.starts_with(&stem)))
+}
+
 /// Discovers companion `.exe` names inside a dedicated application directory
-/// (depth <= 3, bounded entries) while skipping uninstallers/updaters/noise.
-pub fn discover_companion_exes(main_exe: Option<&Path>, install_dir: Option<&Path>) -> Vec<String> {
+/// using breadth-first traversal (depth <= 3, bounded entries) so root and
+/// depth-1 binaries always outrank deep helper trees, while filtering out
+/// uninstallers, updaters, MSYS/SDK toolchains, and unrelated generic runtimes.
+pub fn discover_companion_exes_for_app(
+    primary_exes: &[PathBuf],
+    install_dir: Option<&Path>,
+    app_name_hint: &str,
+) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
 
-    if let Some(main) = main_exe {
+    for main in primary_exes {
         if let Some(name) = main.file_name().and_then(|n| n.to_str()) {
             let trimmed = name.trim();
             if trimmed.to_ascii_lowercase().ends_with(".exe")
@@ -203,17 +500,22 @@ pub fn discover_companion_exes(main_exe: Option<&Path>, install_dir: Option<&Pat
         return out;
     }
 
-    let mut visited_entries = 0usize;
-    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
-    let mut companions = Vec::new();
+    let runtime_owner_stems = collect_runtime_owner_stems(app_name_hint, Some(root));
+    let identity_stems = collect_identity_stems(app_name_hint, Some(root), primary_exes);
 
-    while let Some((dir, depth)) = stack.pop() {
+    let mut visited_entries = 0usize;
+    let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::new();
+    queue.push_back((root.to_path_buf(), 0));
+    let mut by_depth: [Vec<String>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+
+    while let Some((dir, depth)) = queue.pop_front() {
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
         };
+        let mut child_dirs = Vec::new();
         for entry in rd.flatten() {
             visited_entries += 1;
-            if visited_entries > 450 {
+            if visited_entries > 600 {
                 break;
             }
             let path = entry.path();
@@ -235,26 +537,93 @@ pub fn discover_companion_exes(main_exe: Option<&Path>, install_dir: Option<&Pat
                             | "logs"
                             | "temp"
                             | "tmp"
+                            | "usr"
+                            | "ucrt64"
+                            | "mingw64"
+                            | "mingw32"
+                            | "libexec"
+                            | "examples"
+                            | "example"
+                            | "samples"
+                            | "sample"
+                            | "test"
+                            | "tests"
+                            | "docs"
+                            | "doc"
+                            | "redist"
+                            | "vcredist"
+                            | "installer"
+                            | "installers"
+                            | "setup"
+                            | "backup"
+                            | "backups"
+                            | "updates"
+                            | "update"
+                            | "packages"
+                            | "sdk"
+                            | "include"
+                            | "share"
+                            | "man"
                     ) {
-                        stack.push((path, depth + 1));
+                        child_dirs.push(path);
                     }
                 }
             } else if ft.is_file() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if !is_noise_executable(&name) && seen.insert(name.to_ascii_lowercase()) {
-                    companions.push(name);
+                if is_noise_executable(&name) {
+                    continue;
+                }
+                if is_generic_shared_runtime_exe(&name)
+                    && !exe_matches_identity(&name, &runtime_owner_stems)
+                {
+                    continue;
+                }
+                if seen.insert(name.to_ascii_lowercase()) {
+                    by_depth[depth.min(3)].push(name);
                 }
             }
         }
-        if visited_entries > 450 || out.len() + companions.len() >= 12 {
+        child_dirs.sort_by_key(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default()
+        });
+        for cd in child_dirs {
+            queue.push_back((cd, depth + 1));
+        }
+        if visited_entries > 600 {
             break;
         }
     }
 
-    companions.sort_by_key(|s| s.to_ascii_lowercase());
-    companions.truncate(12usize.saturating_sub(out.len()));
-    out.extend(companions);
+    const MAX_EXES: usize = 12;
+    for bucket in &mut by_depth {
+        // Within each depth level, rank exes whose stem matches the app name first,
+        // then alphabetical.
+        bucket.sort_by(|a, b| {
+            let a_rel = exe_matches_identity(a, &identity_stems);
+            let b_rel = exe_matches_identity(b, &identity_stems);
+            b_rel
+                .cmp(&a_rel)
+                .then_with(|| a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()))
+        });
+        for name in bucket.drain(..) {
+            if out.len() >= MAX_EXES {
+                break;
+            }
+            out.push(name);
+        }
+        if out.len() >= MAX_EXES {
+            break;
+        }
+    }
+
     out
+}
+
+pub fn discover_companion_exes(main_exe: Option<&Path>, install_dir: Option<&Path>) -> Vec<String> {
+    let primaries: Vec<PathBuf> = main_exe.into_iter().map(Path::to_path_buf).collect();
+    discover_companion_exes_for_app(&primaries, install_dir, "")
 }
 
 fn clean_display_name(raw: &str, fallback_exe: Option<&Path>) -> String {
@@ -268,30 +637,9 @@ fn clean_display_name(raw: &str, fallback_exe: Option<&Path>) -> String {
         .unwrap_or_default()
 }
 
-fn infer_install_dir(exe_path: &Path) -> Option<PathBuf> {
-    let parent = exe_path.parent()?;
-    if is_system_or_shared_dir(parent) {
-        return None;
-    }
-    // Many apps place binaries under `<AppRoot>\bin\foo.exe` or `<AppRoot>\app-1.2.3\foo.exe`.
-    let parent_name = parent
-        .file_name()
-        .map(|n| n.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    if (parent_name == "bin" || parent_name.starts_with("app-"))
-        && parent
-            .parent()
-            .is_some_and(|gp| !is_system_or_shared_dir(gp))
-    {
-        return parent.parent().map(Path::to_path_buf);
-    }
-    Some(parent.to_path_buf())
-}
-
 #[cfg(windows)]
 fn resolve_squirrel_target(update_exe: &Path, args: &str) -> Option<PathBuf> {
     let parent = update_exe.parent()?;
-    // Parse `--processStart Foo.exe` or `--processStart "Foo.exe"`
     let lower_args = args.to_ascii_lowercase();
     let idx = lower_args.find("--processstart")?;
     let after = args[idx + "--processstart".len()..].trim_start();
@@ -304,7 +652,6 @@ fn resolve_squirrel_target(update_exe: &Path, args: &str) -> Option<PathBuf> {
     if exe_name.is_empty() || !exe_name.to_ascii_lowercase().ends_with(".exe") {
         return None;
     }
-    // Check direct sibling first, then newest `app-*` subdirectory.
     let direct = parent.join(exe_name);
     if direct.is_file() {
         return Some(direct);
@@ -373,8 +720,253 @@ fn resolve_lnk(lnk_path: &Path) -> Option<(PathBuf, String)> {
     }
 }
 
+#[derive(Clone, Debug)]
+struct DesktopCandidate {
+    name: String,
+    source: &'static str,
+    target_exe: PathBuf,
+    install_dir: Option<PathBuf>,
+    has_args: bool,
+}
+
+fn score_desktop_candidate(c: &DesktopCandidate, root_folder_name: &str) -> i32 {
+    let mut score = 0i32;
+    if c.source == "startMenu" {
+        score += 40;
+    }
+    if !c.has_args {
+        score += 10;
+    }
+    let name_lower = c.name.to_ascii_lowercase();
+    let root_lower = root_folder_name.to_ascii_lowercase();
+    let exe_stem = c
+        .target_exe
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+
+    if !root_lower.is_empty() {
+        if name_lower == root_lower {
+            score += 45;
+        } else if name_lower.starts_with(&root_lower) {
+            score += 20;
+        }
+        if exe_stem == root_lower
+            || root_lower.contains(&exe_stem) && exe_stem.len() >= 3
+            || exe_stem.starts_with(&root_lower) && root_lower.len() >= 3
+        {
+            score += 30;
+        }
+    }
+
+    // Prefer executables directly in the canonical root over nested sub-tools.
+    if let (Some(dir), Some(parent)) = (c.install_dir.as_deref(), c.target_exe.parent()) {
+        if normalize_path_key(dir) == normalize_path_key(parent) {
+            score += 15;
+        }
+    }
+
+    // Penalize secondary/utility shortcuts inside a multi-shortcut suite.
+    for kw in [
+        "settings",
+        "preferences",
+        "editor",
+        "idle",
+        "config",
+        "diagnostic",
+        "command prompt",
+        "console",
+        "helper",
+        "service",
+        "server",
+        "daemon",
+        "clicktorun",
+        "setlang",
+    ] {
+        if name_lower.contains(kw) || exe_stem.contains(kw) {
+            score -= 40;
+        }
+    }
+    if name_lower.contains("cmd") || name_lower.contains("gui") {
+        score -= 10;
+    }
+    if name_lower.contains('(') && !name_lower.contains("64-bit") && !name_lower.contains("32-bit") {
+        // e.g. `Alacritty (Ubuntu)` pointing to `wslg.exe`
+        score -= 25;
+    }
+    score
+}
+
+fn choose_merged_display_name(
+    candidates: &[DesktopCandidate],
+    winner: &DesktopCandidate,
+    root_dir: Option<&Path>,
+) -> String {
+    if candidates.len() <= 1 {
+        return winner.name.clone();
+    }
+    let Some(root_name) = root_dir
+        .and_then(|d| d.file_name())
+        .and_then(|n| n.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return winner.name.clone();
+    };
+    let root_lower = root_name.to_ascii_lowercase();
+    let winner_lower = winner.name.to_ascii_lowercase();
+
+    // If the winner already matches the root name exactly (e.g. `WSL`), or is a
+    // clean product name starting with the root name while siblings are secondary
+    // tools (e.g. `VMware Workstation Pro` + `Virtual Network Editor`), keep it
+    // unless multiple sibling shortcuts ALL share `<root> <variant>` (e.g.
+    // `Git Bash`, `Git CMD`, `Git GUI` -> collapse to `Git`).
+    let prefix_with_space = format!("{root_lower} ");
+    let distinct_prefixed_variants: HashSet<String> = candidates
+        .iter()
+        .filter(|c| c.source == "startMenu")
+        .map(|c| c.name.trim().to_ascii_lowercase())
+        .filter(|n| n.starts_with(&prefix_with_space))
+        .collect();
+    if distinct_prefixed_variants.len() >= 2 {
+        return root_name.to_string();
+    }
+
+    let root_compact: String = root_lower
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let winner_compact: String = winner_lower
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+
+    if winner_lower == root_lower
+        || winner_lower.starts_with(&root_lower)
+        || (!root_compact.is_empty() && winner_compact.starts_with(&root_compact))
+    {
+        return winner.name.clone();
+    }
+
+    // Multi-app suites in a named root directory (e.g. `Word`, `Excel`,
+    // `PowerPoint`, `OneNote` under `Microsoft Office`): if >= 2 start-menu
+    // entries have completely distinct names not matching the root folder,
+    // label the unified bundle after the canonical root folder (`Microsoft Office`)
+    // provided the folder name looks human-readable (not a reverse-DNS/package id).
+    let start_menu_names: HashSet<String> = candidates
+        .iter()
+        .filter(|c| c.source == "startMenu")
+        .map(|c| c.name.trim().to_ascii_lowercase())
+        .collect();
+    let looks_human_folder = !root_name.contains('.')
+        && !root_name.contains('_')
+        && root_name.chars().any(|c| c.is_ascii_alphabetic());
+    if start_menu_names.len() >= 2
+        && looks_human_folder
+        && !start_menu_names.iter().any(|n| n.contains(&root_lower))
+    {
+        return root_name.to_string();
+    }
+
+    winner.name.clone()
+}
+
+fn consolidate_desktop_candidates(
+    candidates: Vec<DesktopCandidate>,
+    running_names: &HashSet<String>,
+) -> Vec<InstalledAppInfo> {
+    let mut by_root: HashMap<String, Vec<DesktopCandidate>> = HashMap::new();
+    let mut ungrouped: Vec<DesktopCandidate> = Vec::new();
+
+    for cand in candidates {
+        if let Some(dir) = cand.install_dir.as_deref() {
+            let key = normalize_path_key(dir);
+            if !key.is_empty() {
+                by_root.entry(key).or_default().push(cand);
+                continue;
+            }
+        }
+        ungrouped.push(cand);
+    }
+
+    let mut groups: Vec<Vec<DesktopCandidate>> = by_root.into_values().collect();
+    for single in ungrouped {
+        groups.push(vec![single]);
+    }
+
+    let mut out = Vec::new();
+    for mut group in groups {
+        let root_dir = group.first().and_then(|c| c.install_dir.clone());
+        let root_folder_name = root_dir
+            .as_deref()
+            .and_then(|d| d.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+
+        group.sort_by(|a, b| {
+            score_desktop_candidate(b, &root_folder_name)
+                .cmp(&score_desktop_candidate(a, &root_folder_name))
+                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+        });
+
+        let winner = &group[0];
+        let display_name = choose_merged_display_name(&group, winner, root_dir.as_deref());
+
+        // Collect every distinct primary executable from the merged shortcuts first
+        // (skipping ClickToRun / background executables when real GUI apps exist).
+        let mut primary_exes: Vec<PathBuf> = Vec::new();
+        let mut seen_primary: HashSet<String> = HashSet::new();
+        for item in &group {
+            if is_non_app_background_path(&item.target_exe) && group.len() > 1 {
+                continue;
+            }
+            let key = normalize_path_key(&item.target_exe);
+            if seen_primary.insert(key) {
+                primary_exes.push(item.target_exe.clone());
+            }
+        }
+        if primary_exes.is_empty() {
+            primary_exes.push(winner.target_exe.clone());
+        }
+
+        let processes =
+            discover_companion_exes_for_app(&primary_exes, root_dir.as_deref(), &display_name);
+        if processes.is_empty() {
+            continue;
+        }
+        let running = processes
+            .iter()
+            .any(|p| running_names.contains(&p.to_ascii_lowercase()));
+        let target_str = winner.target_exe.to_string_lossy().into_owned();
+        let source = if group.iter().any(|c| c.source == "startMenu") {
+            "startMenu"
+        } else {
+            winner.source
+        };
+        let id = root_dir
+            .as_deref()
+            .map(|d| format!("dir:{}", normalize_path_key(d)))
+            .unwrap_or_else(|| format!("exe:{}", target_str.to_ascii_lowercase()));
+
+        out.push(InstalledAppInfo {
+            id,
+            name: display_name,
+            source: source.to_string(),
+            target_kind: "exe".to_string(),
+            target_value: target_str,
+            install_dir: root_dir.map(|d| d.to_string_lossy().into_owned()),
+            processes,
+            running,
+            local_icon: None,
+        });
+    }
+
+    out
+}
+
 #[cfg(windows)]
-fn scan_start_menu_apps(running_names: &HashSet<String>) -> Vec<InstalledAppInfo> {
+fn scan_start_menu_candidates() -> Vec<DesktopCandidate> {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 
     let mut roots = Vec::new();
@@ -435,7 +1027,7 @@ fn scan_start_menu_apps(running_names: &HashSet<String>) -> Vec<InstalledAppInfo
                         target_exe = resolved;
                     }
                 }
-                if !target_exe.is_file() {
+                if !target_exe.is_file() || is_non_app_background_path(&target_exe) {
                     continue;
                 }
                 let exe_name = target_exe
@@ -445,35 +1037,14 @@ fn scan_start_menu_apps(running_names: &HashSet<String>) -> Vec<InstalledAppInfo
                 if is_noise_executable(exe_name) {
                     continue;
                 }
-                if let Some(parent) = target_exe.parent() {
-                    if let Ok(sys_root) = std::env::var("SystemRoot") {
-                        let p_low = parent.to_string_lossy().to_ascii_lowercase();
-                        let s_low = sys_root.to_ascii_lowercase();
-                        if p_low == s_low || p_low.starts_with(&format!(r"{s_low}\")) {
-                            continue;
-                        }
-                    }
-                }
 
                 let install_dir = infer_install_dir(&target_exe);
-                let processes = discover_companion_exes(Some(&target_exe), install_dir.as_deref());
-                if processes.is_empty() {
-                    continue;
-                }
-                let running = processes
-                    .iter()
-                    .any(|p| running_names.contains(&p.to_ascii_lowercase()));
-                let target_str = target_exe.to_string_lossy().into_owned();
-                found.push(InstalledAppInfo {
-                    id: format!("exe:{}", target_str.to_ascii_lowercase()),
+                found.push(DesktopCandidate {
                     name: clean_display_name(&shortcut_name, Some(&target_exe)),
-                    source: "startMenu".to_string(),
-                    target_kind: "exe".to_string(),
-                    target_value: target_str,
-                    install_dir: install_dir.map(|d| d.to_string_lossy().into_owned()),
-                    processes,
-                    running,
-                    local_icon: None,
+                    source: "startMenu",
+                    target_exe,
+                    install_dir,
+                    has_args: !args.trim().is_empty(),
                 });
             }
         }
@@ -488,7 +1059,7 @@ fn scan_start_menu_apps(running_names: &HashSet<String>) -> Vec<InstalledAppInfo
 #[cfg(windows)]
 fn is_noise_store_family(family: &str) -> bool {
     let f = family.to_ascii_lowercase();
-    const SKIP_PREFIXES: [&str; 28] = [
+    const SKIP_PREFIXES: [&str; 31] = [
         "microsoft.vclibs",
         "microsoft.ui.xaml",
         "microsoft.windowsappruntime",
@@ -514,6 +1085,9 @@ fn is_noise_store_family(family: &str) -> bool {
         "microsoft.windows.parentalcontrols",
         "microsoft.windows.peopleexperiencehost",
         "microsoft.windows.pinningconfirmationdialog",
+        "microsoft.widgetsplatformruntime",
+        "microsoft.startexperiencesapp",
+        "microsoft.desktopappinstaller",
         "microsoftwindows.client.",
         "windows.",
         "inputapp",
@@ -580,7 +1154,7 @@ fn scan_store_apps(running_names: &HashSet<String>) -> Vec<InstalledAppInfo> {
             .ok()
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
-        let processes = discover_companion_exes(None, install_path.as_deref());
+        let processes = discover_companion_exes_for_app(&[], install_path.as_deref(), trimmed_name);
         if processes.is_empty() {
             continue;
         }
@@ -590,7 +1164,7 @@ fn scan_store_apps(running_names: &HashSet<String>) -> Vec<InstalledAppInfo> {
 
         found.push(InstalledAppInfo {
             id: format!("store:{}", family.to_ascii_lowercase()),
-            name: display_name.trim().to_string(),
+            name: trimmed_name.to_string(),
             source: "store".to_string(),
             target_kind: "aumid".to_string(),
             target_value: aumid,
@@ -681,7 +1255,7 @@ fn parse_display_icon_exe(raw: &str) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-fn scan_uninstall_registry_apps(running_names: &HashSet<String>) -> Vec<InstalledAppInfo> {
+fn scan_uninstall_registry_candidates() -> Vec<DesktopCandidate> {
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
         KEY_READ,
@@ -770,14 +1344,24 @@ fn scan_uninstall_registry_apps(running_names: &HashSet<String>) -> Vec<Installe
             let loc_dir = install_loc
                 .as_deref()
                 .map(|s| PathBuf::from(s.trim().trim_matches('"')))
-                .filter(|p| p.is_dir() && !is_system_or_shared_dir(p));
+                .filter(|p| p.is_dir() && !is_non_app_background_path(p))
+                .and_then(|p| canonicalize_dir(&p));
 
             let main_exe = icon_exe.filter(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| !is_noise_executable(n))
+                !is_non_app_background_path(p)
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| !is_noise_executable(n))
             });
-            let install_dir = loc_dir.or_else(|| main_exe.as_deref().and_then(infer_install_dir));
+            let install_dir = loc_dir
+                .or_else(|| main_exe.as_deref().and_then(infer_install_dir))
+                .and_then(|d| {
+                    if is_system_or_shared_dir(&d) || is_non_app_background_path(&d) {
+                        None
+                    } else {
+                        Some(d)
+                    }
+                });
             let target_exe = match main_exe {
                 Some(exe) => Some(exe),
                 None => install_dir.as_deref().and_then(|dir| {
@@ -796,24 +1380,16 @@ fn scan_uninstall_registry_apps(running_names: &HashSet<String>) -> Vec<Installe
             let Some(target_exe) = target_exe else {
                 continue;
             };
-            let processes = discover_companion_exes(Some(&target_exe), install_dir.as_deref());
-            if processes.is_empty() {
+            if is_non_app_background_path(&target_exe) {
                 continue;
             }
-            let running = processes
-                .iter()
-                .any(|p| running_names.contains(&p.to_ascii_lowercase()));
-            let target_str = target_exe.to_string_lossy().into_owned();
-            found.push(InstalledAppInfo {
-                id: format!("exe:{}", target_str.to_ascii_lowercase()),
+
+            found.push(DesktopCandidate {
                 name: clean_display_name(&name, Some(&target_exe)),
-                source: "registry".to_string(),
-                target_kind: "exe".to_string(),
-                target_value: target_str,
-                install_dir: install_dir.map(|d| d.to_string_lossy().into_owned()),
-                processes,
-                running,
-                local_icon: None,
+                source: "registry",
+                target_exe,
+                install_dir,
+                has_args: false,
             });
         }
         unsafe { RegCloseKey(h_parent) };
@@ -822,19 +1398,89 @@ fn scan_uninstall_registry_apps(running_names: &HashSet<String>) -> Vec<Installe
 }
 
 #[cfg(windows)]
+fn is_shell_or_service_root_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "explorer.exe"
+            | "svchost.exe"
+            | "services.exe"
+            | "wininit.exe"
+            | "smss.exe"
+            | "csrss.exe"
+            | "lsass.exe"
+            | "sihost.exe"
+            | "taskhostw.exe"
+            | "runtimebroker.exe"
+            | "cmd.exe"
+            | "powershell.exe"
+            | "pwsh.exe"
+            | "windowsterminal.exe"
+            | "conhost.exe"
+            | "wsl.exe"
+    )
+}
+
+#[cfg(windows)]
+fn is_standalone_running_app_path(path: &Path) -> bool {
+    if is_non_app_background_path(path) {
+        return false;
+    }
+    let norm = normalize_path_key(path);
+    // WindowsApps entries not already discovered via GetAppListEntries are
+    // background framework/shell hosts (WidgetBoard, WidgetService,
+    // MicrosoftStartFeedProvider, WindowsPackageManagerServer, etc.).
+    if norm.contains(r"\windowsapps\") {
+        return false;
+    }
+    // Skip dev toolchains, SDK caches, AppData roaming plugins, and scratch workdirs
+    // as standalone apps (they are either attached to their parent app via process
+    // tree or can be picked via Custom Process Rule -> Pick Running Process).
+    if norm.contains(r"\appdata\roaming\")
+        || norm.contains(r"\sdk\")
+        || norm.contains(r"\codex\")
+        || norm.contains(r"\.cargo\")
+        || norm.contains(r"\.rustup\")
+        || norm.contains(r"\.local\")
+    {
+        return false;
+    }
+    let allowed_roots: Vec<String> = [
+        std::env::var("ProgramFiles").ok(),
+        std::env::var("ProgramFiles(x86)").ok(),
+        std::env::var("LOCALAPPDATA")
+            .ok()
+            .map(|r| format!(r"{r}\Programs")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|p| format!("{}\\", normalize_path_key(Path::new(&p))))
+    .collect();
+
+    allowed_roots.iter().any(|root| norm.starts_with(root))
+}
+
+#[cfg(windows)]
 pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
-    let running_procs = super::processes::running_processes();
-    let running_names: HashSet<String> = running_procs
+    let proc_tree = super::processes::running_process_tree();
+    let running_names: HashSet<String> = proc_tree
         .iter()
         .map(|p| p.name.to_ascii_lowercase())
         .collect();
 
-    // Priority order: Start Menu > Microsoft Store > Uninstall Registry > Running Apps
+    // 1. Consolidate Start Menu + Uninstall Registry desktop apps by canonical app root.
+    let mut desktop_candidates = scan_start_menu_candidates();
+    desktop_candidates.extend(scan_uninstall_registry_candidates());
+    let desktop_apps = consolidate_desktop_candidates(desktop_candidates, &running_names);
+
+    // 2. Scan Microsoft Store / MSIX packages (with real AppListEntries).
+    let store_apps = scan_store_apps(&running_names);
+
     let mut merged: Vec<InstalledAppInfo> = Vec::new();
     let mut seen_target: HashSet<String> = HashSet::new();
-    let mut seen_name_dir: HashSet<String> = HashSet::new();
-    let mut covered_proc_names: HashSet<String> = HashSet::new();
-    let mut covered_install_dirs: Vec<String> = Vec::new();
+    let mut seen_root: HashSet<String> = HashSet::new();
+    let mut proc_to_app_idx: HashMap<String, usize> = HashMap::new();
+    let mut root_prefixes: Vec<(String, usize)> = Vec::new();
 
     {
         let mut insert = |app: InstalledAppInfo| {
@@ -846,73 +1492,176 @@ pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
             if !seen_target.insert(target_key) {
                 return;
             }
-            let dir_key = app
+            let root_key = app
                 .install_dir
                 .as_deref()
-                .unwrap_or("")
-                .trim_end_matches('\\')
-                .to_ascii_lowercase();
-            let name_dir_key = format!("{}::{}", app.name.to_ascii_lowercase(), dir_key);
-            if !dir_key.is_empty() && !seen_name_dir.insert(name_dir_key) {
+                .map(|d| normalize_path_key(Path::new(d)))
+                .unwrap_or_default();
+            if !root_key.is_empty() && !seen_root.insert(root_key.clone()) {
                 return;
             }
-            if !dir_key.is_empty() {
-                covered_install_dirs.push(format!("{dir_key}\\"));
+            let idx = merged.len();
+            if !root_key.is_empty() {
+                root_prefixes.push((format!("{root_key}\\"), idx));
             }
             for p in &app.processes {
-                covered_proc_names.insert(p.to_ascii_lowercase());
+                proc_to_app_idx.entry(p.to_ascii_lowercase()).or_insert(idx);
             }
             merged.push(app);
         };
 
-        for app in scan_start_menu_apps(&running_names) {
+        for app in desktop_apps {
             insert(app);
         }
-        for app in scan_store_apps(&running_names) {
-            insert(app);
-        }
-        for app in scan_uninstall_registry_apps(&running_names) {
+        for app in store_apps {
             insert(app);
         }
     }
 
-    // Add currently running user-space apps / portable binaries not yet covered
-    // by any installed app or its install directory. Keep their own executable
-    // focused so standalone CLI tools in shared toolchains do not pull unrelated
-    // sibling utilities.
-    let sys_root = std::env::var("SystemRoot")
-        .unwrap_or_else(|_| r"C:\Windows".to_string())
-        .to_ascii_lowercase();
-    for proc in running_procs {
-        if proc.exe_path.is_empty() || is_noise_executable(&proc.name) {
-            continue;
+    // 3. Process-tree child attachment: attach running sidecar/plugin child
+    //    processes (e.g. WeChatAppEx.exe & shareSender.exe -> WeChat;
+    //    opencode-pty.exe -> OpenCode) directly into their owning app!
+    let by_pid: HashMap<u32, &super::processes::ProcessTreeNode> =
+        proc_tree.iter().map(|n| (n.pid, n)).collect();
+
+    let find_owning_app = |node: &super::processes::ProcessTreeNode,
+                           proc_map: &HashMap<String, usize>,
+                           roots: &[(String, usize)]|
+     -> Option<usize> {
+        let lower_name = node.name.to_ascii_lowercase();
+        if let Some(&idx) = proc_map.get(&lower_name) {
+            return Some(idx);
         }
-        let lower_path = proc.exe_path.to_ascii_lowercase();
-        if lower_path.starts_with(&format!(r"{sys_root}\")) {
-            continue;
+        if !node.exe_path.is_empty() {
+            let lower_path = node.exe_path.replace('/', "\\").to_ascii_lowercase();
+            if let Some((_, idx)) = roots.iter().find(|(pfx, _)| lower_path.starts_with(pfx)) {
+                return Some(*idx);
+            }
         }
-        if covered_proc_names.contains(&proc.name.to_ascii_lowercase())
-            || covered_install_dirs
-                .iter()
-                .any(|dir_prefix| lower_path.starts_with(dir_prefix))
+        None
+    };
+
+    let mut attached_proc_names: HashSet<String> = HashSet::new();
+    for node in &proc_tree {
+        let lower_name = node.name.to_ascii_lowercase();
+        if !lower_name.ends_with(".exe")
+            || is_noise_executable(&node.name)
+            || is_generic_shared_runtime_exe(&node.name)
+            || is_shell_or_service_root_name(&node.name)
         {
             continue;
         }
-        let target_key = format!("exe:{lower_path}");
+        if find_owning_app(node, &proc_to_app_idx, &root_prefixes).is_some() {
+            continue;
+        }
+        // Walk up ancestor PIDs (max 6 hops) to find an owning installed app.
+        let mut cur_ppid = node.parent_pid;
+        let mut visited_pids = HashSet::new();
+        visited_pids.insert(node.pid);
+        for _ in 0..6 {
+            if cur_ppid == 0 || !visited_pids.insert(cur_ppid) {
+                break;
+            }
+            let Some(parent) = by_pid.get(&cur_ppid) else {
+                break;
+            };
+            if is_shell_or_service_root_name(&parent.name) {
+                break;
+            }
+            if let Some(app_idx) = find_owning_app(parent, &proc_to_app_idx, &root_prefixes) {
+                let app = &mut merged[app_idx];
+                if !app
+                    .processes
+                    .iter()
+                    .any(|p| p.eq_ignore_ascii_case(&node.name))
+                {
+                    app.processes.push(node.name.clone());
+                }
+                app.running = true;
+                proc_to_app_idx.insert(lower_name.clone(), app_idx);
+                attached_proc_names.insert(lower_name);
+                break;
+            }
+            cur_ppid = parent.parent_pid;
+        }
+    }
+
+    // 4. Add remaining standalone running desktop apps (e.g. DingTalk installed
+    //    without a parsed Start Menu shortcut), grouped by canonical app root,
+    //    while skipping OS services/frameworks/dev CLI noise.
+    let mut running_by_root: HashMap<String, Vec<super::processes::ProcessTreeNode>> =
+        HashMap::new();
+    let mut seen_running_exe: HashSet<String> = HashSet::new();
+
+    for node in &proc_tree {
+        if node.exe_path.is_empty()
+            || is_noise_executable(&node.name)
+            || is_generic_shared_runtime_exe(&node.name)
+            || is_shell_or_service_root_name(&node.name)
+        {
+            continue;
+        }
+        let lower_name = node.name.to_ascii_lowercase();
+        if proc_to_app_idx.contains_key(&lower_name) || attached_proc_names.contains(&lower_name) {
+            continue;
+        }
+        // Skip Windows services spawned directly by svchost.exe / services.exe.
+        if let Some(parent) = by_pid.get(&node.parent_pid) {
+            let p_low = parent.name.to_ascii_lowercase();
+            if p_low == "svchost.exe" || p_low == "services.exe" {
+                continue;
+            }
+        }
+        let exe_path = PathBuf::from(&node.exe_path);
+        if !is_standalone_running_app_path(&exe_path) {
+            continue;
+        }
+        let lower_path = normalize_path_key(&exe_path);
+        if root_prefixes
+            .iter()
+            .any(|(pfx, _)| lower_path.starts_with(pfx))
+        {
+            continue;
+        }
+        if !seen_running_exe.insert(lower_path.clone()) {
+            continue;
+        }
+        let root_key = canonical_app_root(&exe_path)
+            .map(|r| normalize_path_key(&r))
+            .unwrap_or_else(|| lower_path.clone());
+        running_by_root
+            .entry(root_key)
+            .or_default()
+            .push(node.clone());
+    }
+
+    for (_root_key, nodes) in running_by_root {
+        let first = &nodes[0];
+        let first_exe = PathBuf::from(&first.exe_path);
+        let install_dir = canonical_app_root(&first_exe);
+        let mut procs = Vec::new();
+        let mut seen = HashSet::new();
+        for n in &nodes {
+            if seen.insert(n.name.to_ascii_lowercase()) {
+                procs.push(n.name.clone());
+            }
+        }
+        let display_name = clean_display_name("", Some(&first_exe));
+        let target_key = format!("exe:{}", first.exe_path.to_ascii_lowercase());
         if !seen_target.insert(target_key) {
             continue;
         }
-        let exe = PathBuf::from(&proc.exe_path);
-        let install_dir = infer_install_dir(&exe);
-        covered_proc_names.insert(proc.name.to_ascii_lowercase());
         merged.push(InstalledAppInfo {
-            id: format!("exe:{lower_path}"),
-            name: clean_display_name("", Some(&exe)),
+            id: install_dir
+                .as_deref()
+                .map(|d| format!("dir:{}", normalize_path_key(d)))
+                .unwrap_or_else(|| format!("exe:{}", first.exe_path.to_ascii_lowercase())),
+            name: display_name,
             source: "running".to_string(),
             target_kind: "exe".to_string(),
-            target_value: proc.exe_path,
+            target_value: first.exe_path.clone(),
             install_dir: install_dir.map(|d| d.to_string_lossy().into_owned()),
-            processes: vec![proc.name],
+            processes: procs,
             running: true,
             local_icon: None,
         });
@@ -947,7 +1696,9 @@ pub fn resolve_app_executables(exe_path: &str) -> Result<InstalledAppInfo, Strin
         return Err("Target file must be a .exe executable".to_string());
     }
     let install_dir = infer_install_dir(&path);
-    let processes = discover_companion_exes(Some(&path), install_dir.as_deref());
+    let display_name = clean_display_name("", Some(&path));
+    let processes =
+        discover_companion_exes_for_app(&[path.clone()], install_dir.as_deref(), &display_name);
     let running_procs = super::processes::running_processes();
     let running = running_procs.iter().any(|p| {
         processes
@@ -957,7 +1708,7 @@ pub fn resolve_app_executables(exe_path: &str) -> Result<InstalledAppInfo, Strin
     let local_icon = super::aiapps::extract_local_icon(&cleaned);
     Ok(InstalledAppInfo {
         id: format!("exe:{}", cleaned.to_ascii_lowercase()),
-        name: clean_display_name("", Some(&path)),
+        name: display_name,
         source: "custom".to_string(),
         target_kind: "exe".to_string(),
         target_value: cleaned,
@@ -1006,6 +1757,8 @@ mod tests {
         assert!(is_noise_executable("Uninstall OpenCode.exe"));
         assert!(is_noise_executable("unins000.exe"));
         assert!(is_noise_executable("elevate.exe"));
+        assert!(is_noise_executable("WeixinUpdate.exe"));
+        assert!(is_noise_executable("MicrosoftEdgeWebview2Setup.exe"));
         assert!(is_noise_executable("FlClash.exe"));
         assert!(is_noise_executable("FlClashCore.exe"));
         assert!(!is_noise_executable("OpenCode.exe"));
@@ -1025,7 +1778,99 @@ mod tests {
     }
 
     #[test]
-    fn discover_companion_exes_scans_dedicated_app_folder_safely() {
+    fn canonical_app_root_collapses_subdirectories_and_versions() {
+        assert_eq!(
+            canonical_app_root(Path::new(r"C:\Program Files\Git\cmd\git-gui.exe")),
+            Some(PathBuf::from(r"C:\Program Files\Git"))
+        );
+        assert_eq!(
+            canonical_app_root(Path::new(r"C:\Program Files\Git\git-bash.exe")),
+            Some(PathBuf::from(r"C:\Program Files\Git"))
+        );
+        assert_eq!(
+            canonical_app_root(Path::new(
+                r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"
+            )),
+            Some(PathBuf::from(r"C:\Program Files\Microsoft Office"))
+        );
+        assert_eq!(
+            canonical_app_root(Path::new(
+                r"C:\Program Files\WSL\wslsettings\wslsettings.exe"
+            )),
+            Some(PathBuf::from(r"C:\Program Files\WSL"))
+        );
+        assert_eq!(
+            canonical_app_root(Path::new(
+                r"C:\Program Files (x86)\Microsoft\Copilot\Application\158.0.4370.61\copilotapp.exe"
+            )),
+            Some(PathBuf::from(r"C:\Program Files (x86)\Microsoft\Copilot"))
+        );
+        assert_eq!(
+            canonical_app_root(Path::new(
+                r"C:\Program Files (x86)\DingDing\main\current\DingTalk.exe"
+            )),
+            Some(PathBuf::from(r"C:\Program Files (x86)\DingDing"))
+        );
+    }
+
+    #[test]
+    fn consolidate_merges_git_shortcuts_into_single_app() {
+        let tmp = std::env::temp_dir().join(format!(
+            "flclash_git_merge_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let git_root = tmp.join("Git");
+        let cmd_dir = git_root.join("cmd");
+        let usr_libexec = git_root.join("usr").join("libexec");
+        std::fs::create_dir_all(&cmd_dir).unwrap();
+        std::fs::create_dir_all(&usr_libexec).unwrap();
+        std::fs::write(git_root.join("git-bash.exe"), b"").unwrap();
+        std::fs::write(git_root.join("git-cmd.exe"), b"").unwrap();
+        std::fs::write(cmd_dir.join("git-gui.exe"), b"").unwrap();
+        std::fs::write(cmd_dir.join("git.exe"), b"").unwrap();
+        std::fs::write(cmd_dir.join("git-lfs.exe"), b"").unwrap();
+        std::fs::write(usr_libexec.join("frcode.exe"), b"").unwrap();
+        std::fs::write(usr_libexec.join("getprocaddr32.exe"), b"").unwrap();
+
+        let candidates = vec![
+            DesktopCandidate {
+                name: "Git Bash".to_string(),
+                source: "startMenu",
+                target_exe: git_root.join("git-bash.exe"),
+                install_dir: Some(git_root.clone()),
+                has_args: false,
+            },
+            DesktopCandidate {
+                name: "Git CMD".to_string(),
+                source: "startMenu",
+                target_exe: git_root.join("git-cmd.exe"),
+                install_dir: Some(git_root.clone()),
+                has_args: false,
+            },
+            DesktopCandidate {
+                name: "Git GUI".to_string(),
+                source: "startMenu",
+                target_exe: cmd_dir.join("git-gui.exe"),
+                install_dir: Some(git_root.clone()),
+                has_args: false,
+            },
+        ];
+
+        let apps = consolidate_desktop_candidates(candidates, &HashSet::new());
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].name, "Git");
+        assert!(apps[0].processes.iter().any(|p| p.eq_ignore_ascii_case("git.exe")));
+        assert!(apps[0].processes.iter().any(|p| p.eq_ignore_ascii_case("git-bash.exe")));
+        assert!(apps[0].processes.iter().any(|p| p.eq_ignore_ascii_case("git-gui.exe")));
+        assert!(!apps[0].processes.iter().any(|p| p.eq_ignore_ascii_case("frcode.exe")));
+        assert!(!apps[0].processes.iter().any(|p| p.eq_ignore_ascii_case("getprocaddr32.exe")));
+    }
+
+    #[test]
+    fn discover_companion_exes_skips_unrelated_generic_runtimes() {
         let tmp = std::env::temp_dir().join(format!(
             "flclash_app_scan_test_{}",
             std::process::id()
@@ -1037,6 +1882,8 @@ mod tests {
         std::fs::write(&main_exe, b"").unwrap();
         std::fs::write(tmp.join("Uninstall OpenCode.exe"), b"").unwrap();
         std::fs::write(res_dir.join("opencode-cli.exe"), b"").unwrap();
+        std::fs::write(res_dir.join("node.exe"), b"").unwrap();
+        std::fs::write(res_dir.join("pwsh.exe"), b"").unwrap();
         std::fs::write(res_dir.join("elevate.exe"), b"").unwrap();
 
         let exes = discover_companion_exes(Some(&main_exe), Some(&tmp));
@@ -1046,7 +1893,7 @@ mod tests {
     }
 
     #[test]
-    fn scan_installed_apps_discovers_windows_apps_rapidly() {
+    fn scan_installed_apps_discovers_clean_grouped_windows_apps() {
         let start = std::time::Instant::now();
         let apps = scan_installed_apps();
         let elapsed = start.elapsed();
@@ -1056,14 +1903,37 @@ mod tests {
                 .all(|a| !a.processes.iter().any(|p| p.eq_ignore_ascii_case("FlClash.exe"))),
             "FlClash itself must be excluded"
         );
-        eprintln!(
-            "scan_installed_apps found {} apps in {:?} (sample: {:?})",
-            apps.len(),
-            elapsed,
+        assert!(
             apps.iter()
-                .take(8)
-                .map(|a| format!("{} [{}] ({:?})", a.name, a.source, a.processes))
-                .collect::<Vec<_>>()
+                .all(|a| !a.name.eq_ignore_ascii_case("WidgetBoard")
+                    && !a.name.eq_ignore_ascii_case("WidgetService")),
+            "Windows system Widget hosts should not appear as standalone apps"
         );
+        let edge_count = apps
+            .iter()
+            .filter(|a| a.name.eq_ignore_ascii_case("Microsoft Edge"))
+            .count();
+        assert!(edge_count <= 1, "Microsoft Edge should not be duplicated");
+        if let Some(git) = apps.iter().find(|a| a.name.eq_ignore_ascii_case("Git")) {
+            assert!(
+                git.processes.iter().any(|p| p.eq_ignore_ascii_case("git.exe")),
+                "Git should include git.exe"
+            );
+            assert!(
+                !git.processes.iter().any(|p| p.eq_ignore_ascii_case("bash.exe")),
+                "Git should not include generic bash.exe"
+            );
+        }
+        eprintln!(
+            "scan_installed_apps found {} apps in {:?}:",
+            apps.len(),
+            elapsed
+        );
+        for app in &apps {
+            eprintln!(
+                "  [{}] {} run={} procs={:?}",
+                app.source, app.name, app.running, app.processes
+            );
+        }
     }
 }

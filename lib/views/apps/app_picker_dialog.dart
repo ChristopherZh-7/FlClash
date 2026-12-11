@@ -39,11 +39,26 @@ class AppPickerDialog extends ConsumerStatefulWidget {
 class _AppPickerDialogState extends ConsumerState<AppPickerDialog> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
+  final Set<String> _requestedIconKeys = {};
   String _query = '';
   _AppPickerFilter _filter = _AppPickerFilter.all;
   bool _loading = false;
   bool _browsing = false;
   String? _statusMessage;
+
+  Future<void> _warmIconsInBatches(List<AppIconRequest> requests) async {
+    final action = ref.read(procRouteActionProvider.notifier);
+    const batchSize = 20;
+    for (var i = 0; i < requests.length; i += batchSize) {
+      if (!mounted) {
+        return;
+      }
+      final end = (i + batchSize < requests.length)
+          ? i + batchSize
+          : requests.length;
+      await action.ensureIconsForTargets(requests.sublist(i, end));
+    }
+  }
 
   @override
   void initState() {
@@ -75,17 +90,23 @@ class _AppPickerDialogState extends ConsumerState<AppPickerDialog> {
       final apps = await action.refreshInstalledApps();
       unawaited(action.refreshAiAppsDetection());
       if (apps.isNotEmpty) {
-        // Warm native icons for the first screenful of apps immediately.
-        unawaited(
-          action.ensureIconsForTargets([
-            for (final app in apps.take(28))
-              (
-                key: app.iconCacheKey,
-                targetKind: app.targetKind,
-                targetValue: app.targetValue,
-              ),
-          ]),
-        );
+        final iconCache = ref.read(appIconsProvider);
+        final toWarm = <AppIconRequest>[];
+        for (final app in apps) {
+          final key = app.iconCacheKey;
+          if (app.targetValue.isNotEmpty &&
+              !iconCache.containsKey(key) &&
+              _requestedIconKeys.add(key)) {
+            toWarm.add((
+              key: key,
+              targetKind: app.targetKind,
+              targetValue: app.targetValue,
+            ));
+          }
+        }
+        if (toWarm.isNotEmpty) {
+          unawaited(_warmIconsInBatches(toWarm));
+        }
       }
     } finally {
       if (mounted) {
@@ -254,11 +275,14 @@ class _AppPickerDialogState extends ConsumerState<AppPickerDialog> {
       filtered.add(item);
     }
 
-    // Lazily warm icons for currently filtered top items (deduped in notifier).
+    // Lazily warm native Windows icons for all filtered items in small batches
+    // so scrolled/searched apps also display real icons without stalling frames.
     final missingIconTargets = <AppIconRequest>[];
-    for (final item in filtered.take(30)) {
+    for (final item in filtered) {
       final key = item.app.iconCacheKey;
-      if (!iconCache.containsKey(key) && item.app.targetValue.isNotEmpty) {
+      if (!iconCache.containsKey(key) &&
+          item.app.targetValue.isNotEmpty &&
+          _requestedIconKeys.add(key)) {
         missingIconTargets.add((
           key: key,
           targetKind: item.app.targetKind,
@@ -269,7 +293,7 @@ class _AppPickerDialogState extends ConsumerState<AppPickerDialog> {
     if (missingIconTargets.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          unawaited(action.ensureIconsForTargets(missingIconTargets));
+          unawaited(_warmIconsInBatches(missingIconTargets));
         }
       });
     }

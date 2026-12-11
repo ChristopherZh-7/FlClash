@@ -43,6 +43,7 @@ class _AppsViewState extends ConsumerState<AppsView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && system.isWindows) {
         final action = ref.read(procRouteActionProvider.notifier);
+        unawaited(action.ensureIconsForRoutedRules());
         unawaited(action.refreshInstalledApps());
         unawaited(action.refreshAiAppsDetection());
         if (system.supportsProcessRouting) {
