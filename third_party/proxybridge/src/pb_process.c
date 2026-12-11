@@ -1,6 +1,397 @@
 #include "pb_internal.h"
 #include <tlhelp32.h>
 
+// Minimal NT structures for dynamic NtQueryInformationProcess calls (no ntdll.lib needed).
+typedef LONG (NTAPI *PB_NT_QUERY_INFO_PROCESS)(
+    HANDLE ProcessHandle,
+    ULONG ProcessInformationClass,
+    PVOID ProcessInformation,
+    ULONG ProcessInformationLength,
+    PULONG ReturnLength);
+
+typedef struct _PB_PROCESS_BASIC_INFORMATION {
+    LONG      ExitStatus;
+    PVOID     PebBaseAddress;
+    ULONG_PTR AffinityMask;
+    LONG      BasePriority;
+    ULONG_PTR UniqueProcessId;
+    ULONG_PTR InheritedFromUniqueProcessId;
+} PB_PROCESS_BASIC_INFORMATION;
+
+typedef struct _PB_UNICODE_STRING {
+    USHORT Length;
+    USHORT MaximumLength;
+    PWSTR  Buffer;
+} PB_UNICODE_STRING;
+
+static PB_NT_QUERY_INFO_PROCESS pb_get_nt_query_info_process(void)
+{
+    static volatile LONG init_state = 0;
+    static PB_NT_QUERY_INFO_PROCESS fn = NULL;
+    if (init_state == 2) return fn;
+    if (InterlockedCompareExchange(&init_state, 1, 0) == 0)
+    {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll != NULL)
+            fn = (PB_NT_QUERY_INFO_PROCESS)(void *)GetProcAddress(ntdll, "NtQueryInformationProcess");
+        InterlockedExchange(&init_state, 2);
+    }
+    else
+    {
+        while (init_state != 2) SwitchToThread();
+    }
+    return fn;
+}
+
+static const char *pb_basename(const char *path_or_name)
+{
+    if (path_or_name == NULL) return "";
+    const char *last = path_or_name;
+    for (const char *p = path_or_name; *p; p++)
+    {
+        if (*p == '\\' || *p == '/') last = p + 1;
+    }
+    return last;
+}
+
+BOOL pb_is_inheritance_stop_exe(const char *path_or_name)
+{
+    const char *base = pb_basename(path_or_name);
+    if (base[0] == '\0') return TRUE;
+    static const char *const kStop[] = {
+        "explorer.exe",
+        "svchost.exe",
+        "services.exe",
+        "wininit.exe",
+        "smss.exe",
+        "csrss.exe",
+        "lsass.exe",
+        "sihost.exe",
+        "taskhostw.exe",
+        "runtimebroker.exe",
+        "dllhost.exe",
+        "searchhost.exe",
+        "startmenuexperiencehost.exe",
+        "shellexperiencehost.exe",
+        "wmiprvse.exe",
+        "spoolsv.exe",
+        "winlogon.exe",
+        "userinit.exe",
+        "system",
+        "flclash.exe",
+        "flclashcore.exe",
+        "flclash-procsvc.exe",
+        "flclashhelperservice.exe",
+    };
+    for (size_t i = 0; i < sizeof(kStop) / sizeof(kStop[0]); i++)
+    {
+        if (_stricmp(base, kStop[i]) == 0) return TRUE;
+    }
+    return FALSE;
+}
+
+BOOL pb_is_independent_browser_exe(const char *path_or_name)
+{
+    const char *base = pb_basename(path_or_name);
+    if (base[0] == '\0') return FALSE;
+    static const char *const kBrowsers[] = {
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "arc.exe",
+        "opera.exe",
+        "vivaldi.exe",
+        "waterfox.exe",
+        "librewolf.exe",
+        "zen.exe",
+        "chromium.exe",
+        "iexplore.exe",
+    };
+    for (size_t i = 0; i < sizeof(kBrowsers) / sizeof(kBrowsers[0]); i++)
+    {
+        if (_stricmp(base, kBrowsers[i]) == 0) return TRUE;
+    }
+    return FALSE;
+}
+
+BOOL pb_is_webview_host_exe(const char *path_or_name)
+{
+    const char *base = pb_basename(path_or_name);
+    if (base[0] == '\0') return FALSE;
+    return _stricmp(base, "msedgewebview2.exe") == 0 ||
+           _stricmp(base, "wwahost.exe") == 0;
+}
+
+static BOOL pb_wcs_starts_with_ci(const WCHAR *s, const WCHAR *prefix)
+{
+    while (*prefix)
+    {
+        WCHAR a = *s++;
+        WCHAR b = *prefix++;
+        if (a >= L'A' && a <= L'Z') a = (WCHAR)(a - L'A' + L'a');
+        if (b >= L'A' && b <= L'Z') b = (WCHAR)(b - L'A' + L'a');
+        if (a != b) return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL pb_extract_webview_exe_name_from_cmdline(const WCHAR *cmdline, char *out, DWORD out_size)
+{
+    if (cmdline == NULL || out == NULL || out_size < 6) return FALSE;
+    out[0] = '\0';
+    static const WCHAR kFlag[] = L"--webview-exe-name=";
+    const size_t flag_len = (sizeof(kFlag) / sizeof(kFlag[0])) - 1;
+
+    for (const WCHAR *p = cmdline; *p; p++)
+    {
+        if (*p != L'-') continue;
+        if (p != cmdline && p[-1] != L' ' && p[-1] != L'\t' && p[-1] != L'"') continue;
+        if (!pb_wcs_starts_with_ci(p, kFlag)) continue;
+
+        const WCHAR *val = p + flag_len;
+        BOOL quoted = FALSE;
+        if (*val == L'"') { quoted = TRUE; val++; }
+        const WCHAR *end = val;
+        while (*end)
+        {
+            if (quoted) { if (*end == L'"') break; }
+            else { if (*end == L' ' || *end == L'\t' || *end == L'"') break; }
+            end++;
+        }
+        size_t wlen = (size_t)(end - val);
+        if (wlen < 5 || wlen >= 260) return FALSE;
+
+        // Reject path separators or traversal; keep only a clean executable filename.
+        for (size_t i = 0; i < wlen; i++)
+        {
+            if (val[i] == L'\\' || val[i] == L'/' || val[i] == L':' || val[i] == L';' || val[i] == L',')
+                return FALSE;
+        }
+        // Must end with ".exe" (case-insensitive).
+        if (!pb_wcs_starts_with_ci(val + wlen - 4, L".exe")) return FALSE;
+
+        WCHAR wbuf[264];
+        memcpy(wbuf, val, wlen * sizeof(WCHAR));
+        wbuf[wlen] = L'\0';
+        int n = WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, out, (int)out_size, NULL, NULL);
+        return n > 0;
+    }
+    return FALSE;
+}
+
+typedef struct {
+    DWORD     pid;
+    ULONGLONG create_time;
+    ULONGLONG cached_tick;
+    DWORD     ppid;
+    char      exe_path[MAX_PROCESS_NAME];
+    char      webview_host[260];
+} PB_PROC_META_SLOT;
+
+#define PB_PROC_META_SLOTS 256
+#define PB_PROC_META_TTL_MS 10000
+static PB_PROC_META_SLOT g_proc_meta_cache[PB_PROC_META_SLOTS];
+static SRWLOCK g_proc_meta_lock = SRWLOCK_INIT;
+
+static ULONGLONG pb_filetime_to_u64(const FILETIME *ft)
+{
+    return (((ULONGLONG)ft->dwHighDateTime) << 32) | (ULONGLONG)ft->dwLowDateTime;
+}
+
+static BOOL pb_query_proc_meta(DWORD pid, DWORD *out_ppid, ULONGLONG *out_create_time,
+                               char *out_exe, DWORD out_exe_size,
+                               char *out_webview_host, DWORD out_webview_size)
+{
+    if (out_ppid) *out_ppid = 0;
+    if (out_create_time) *out_create_time = 0;
+    if (out_exe && out_exe_size > 0) out_exe[0] = '\0';
+    if (out_webview_host && out_webview_size > 0) out_webview_host[0] = '\0';
+    if (pid == 0 || pid == 4) return FALSE;
+
+    ULONGLONG now = GetTickCount64();
+    int slot_idx = (int)(pid % PB_PROC_META_SLOTS);
+
+    // Fast path: check cached metadata (still verify creation time if needed, or trust 10s TTL for live connections).
+    AcquireSRWLockShared(&g_proc_meta_lock);
+    PB_PROC_META_SLOT *s = &g_proc_meta_cache[slot_idx];
+    if (s->pid == pid && s->cached_tick != 0 && (now - s->cached_tick) < PB_PROC_META_TTL_MS)
+    {
+        if (out_ppid) *out_ppid = s->ppid;
+        if (out_create_time) *out_create_time = s->create_time;
+        if (out_exe && out_exe_size > 0) strncpy_s(out_exe, out_exe_size, s->exe_path, _TRUNCATE);
+        if (out_webview_host && out_webview_size > 0) strncpy_s(out_webview_host, out_webview_size, s->webview_host, _TRUNCATE);
+        ReleaseSRWLockShared(&g_proc_meta_lock);
+        return TRUE;
+    }
+    ReleaseSRWLockShared(&g_proc_meta_lock);
+
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (h == NULL) return FALSE;
+
+    FILETIME ft_create = {0}, ft_exit = {0}, ft_kern = {0}, ft_user = {0};
+    ULONGLONG create_time = 0;
+    if (GetProcessTimes(h, &ft_create, &ft_exit, &ft_kern, &ft_user))
+        create_time = pb_filetime_to_u64(&ft_create);
+
+    char exe_buf[MAX_PROCESS_NAME];
+    exe_buf[0] = '\0';
+    WCHAR wpath[MAX_PATH];
+    DWORD wlen = MAX_PATH;
+    if (QueryFullProcessImageNameW(h, 0, wpath, &wlen))
+        WideCharToMultiByte(CP_UTF8, 0, wpath, -1, exe_buf, (int)sizeof(exe_buf), NULL, NULL);
+
+    DWORD ppid = 0;
+    char wv_host[260];
+    wv_host[0] = '\0';
+    PB_NT_QUERY_INFO_PROCESS ntq = pb_get_nt_query_info_process();
+    if (ntq != NULL)
+    {
+        PB_PROCESS_BASIC_INFORMATION pbi;
+        memset(&pbi, 0, sizeof(pbi));
+        if (ntq(h, 0 /* ProcessBasicInformation */, &pbi, (ULONG)sizeof(pbi), NULL) == 0)
+            ppid = (DWORD)(ULONG_PTR)pbi.InheritedFromUniqueProcessId;
+
+        if (pb_is_webview_host_exe(exe_buf))
+        {
+            // ProcessCommandLineInformation (60) works with PROCESS_QUERY_LIMITED_INFORMATION on Win8.1/10/11.
+            BYTE cmd_buf[4096];
+            ULONG ret_len = 0;
+            if (ntq(h, 60 /* ProcessCommandLineInformation */, cmd_buf, (ULONG)sizeof(cmd_buf), &ret_len) == 0)
+            {
+                const PB_UNICODE_STRING *us = (const PB_UNICODE_STRING *)cmd_buf;
+                if (us->Buffer != NULL && us->Length > 0)
+                {
+                    size_t chars = us->Length / sizeof(WCHAR);
+                    if (chars > 1800) chars = 1800;
+                    WCHAR tmp[1804];
+                    memcpy(tmp, us->Buffer, chars * sizeof(WCHAR));
+                    tmp[chars] = L'\0';
+                    pb_extract_webview_exe_name_from_cmdline(tmp, wv_host, (DWORD)sizeof(wv_host));
+                }
+            }
+        }
+    }
+    CloseHandle(h);
+
+    AcquireSRWLockExclusive(&g_proc_meta_lock);
+    PB_PROC_META_SLOT *w = &g_proc_meta_cache[slot_idx];
+    w->pid = pid;
+    w->create_time = create_time;
+    w->cached_tick = now;
+    w->ppid = ppid;
+    strncpy_s(w->exe_path, sizeof(w->exe_path), exe_buf, _TRUNCATE);
+    strncpy_s(w->webview_host, sizeof(w->webview_host), wv_host, _TRUNCATE);
+    ReleaseSRWLockExclusive(&g_proc_meta_lock);
+
+    if (out_ppid) *out_ppid = ppid;
+    if (out_create_time) *out_create_time = create_time;
+    if (out_exe && out_exe_size > 0) strncpy_s(out_exe, out_exe_size, exe_buf, _TRUNCATE);
+    if (out_webview_host && out_webview_size > 0) strncpy_s(out_webview_host, out_webview_size, wv_host, _TRUNCATE);
+    return exe_buf[0] != '\0' || ppid != 0;
+}
+
+int pb_collect_ancestor_exes(DWORD pid, const char *self_process_name,
+                             char out_exes[][MAX_PROCESS_NAME], int max_exes)
+{
+    if (pid == 0 || pid == 4 || max_exes <= 0 || out_exes == NULL) return 0;
+    if (pb_is_inheritance_stop_exe(self_process_name) ||
+        pb_is_independent_browser_exe(self_process_name))
+        return 0;
+
+    BOOL is_wv = pb_is_webview_host_exe(self_process_name);
+    char fallback_wv_host[260];
+    fallback_wv_host[0] = '\0';
+
+    DWORD cur_pid = pid;
+    DWORD cur_ppid = 0;
+    ULONGLONG cur_create = 0;
+    char cur_wv[260];
+    if (!pb_query_proc_meta(cur_pid, &cur_ppid, &cur_create, NULL, 0, cur_wv, (DWORD)sizeof(cur_wv)))
+        return 0;
+    if (is_wv && cur_wv[0] != '\0')
+        strncpy_s(fallback_wv_host, sizeof(fallback_wv_host), cur_wv, _TRUNCATE);
+
+    DWORD visited[8];
+    int visited_n = 0;
+    visited[visited_n++] = cur_pid;
+
+    int count = 0;
+    for (int hop = 0; hop < 6 && count < max_exes; hop++)
+    {
+        if (cur_ppid == 0 || cur_ppid == 4) break;
+        BOOL seen = FALSE;
+        for (int v = 0; v < visited_n; v++)
+            if (visited[v] == cur_ppid) { seen = TRUE; break; }
+        if (seen) break;
+        if (visited_n < 8) visited[visited_n++] = cur_ppid;
+
+        DWORD next_ppid = 0;
+        ULONGLONG parent_create = 0;
+        char parent_exe[MAX_PROCESS_NAME];
+        char parent_wv[260];
+        if (!pb_query_proc_meta(cur_ppid, &next_ppid, &parent_create,
+                                parent_exe, (DWORD)sizeof(parent_exe),
+                                parent_wv, (DWORD)sizeof(parent_wv)))
+            break;
+
+        // PID-reuse guard: parent must have been created at or before child.
+        if (cur_create != 0 && parent_create != 0 && parent_create > cur_create)
+            break;
+
+        if (is_wv && fallback_wv_host[0] == '\0' && parent_wv[0] != '\0')
+            strncpy_s(fallback_wv_host, sizeof(fallback_wv_host), parent_wv, _TRUNCATE);
+
+        if (parent_exe[0] != '\0')
+        {
+            if (pb_is_inheritance_stop_exe(parent_exe))
+                break;
+
+            if (!pb_is_webview_host_exe(parent_exe))
+            {
+                BOOL dup = FALSE;
+                for (int k = 0; k < count; k++)
+                {
+                    if (_stricmp(out_exes[k], parent_exe) == 0) { dup = TRUE; break; }
+                }
+                if (!dup)
+                {
+                    strncpy_s(out_exes[count], MAX_PROCESS_NAME, parent_exe, _TRUNCATE);
+                    count++;
+                }
+            }
+        }
+
+        cur_pid = cur_ppid;
+        cur_ppid = next_ppid;
+        cur_create = parent_create;
+    }
+
+    // WebView2 detached fallback: if --webview-exe-name=<Host.exe> was present and
+    // not already represented in the collected ancestors, append it last.
+    if (is_wv && fallback_wv_host[0] != '\0' && count < max_exes &&
+        !pb_is_inheritance_stop_exe(fallback_wv_host) &&
+        !pb_is_independent_browser_exe(fallback_wv_host))
+    {
+        BOOL covered = FALSE;
+        for (int k = 0; k < count; k++)
+        {
+            if (_stricmp(pb_basename(out_exes[k]), fallback_wv_host) == 0)
+            {
+                covered = TRUE;
+                break;
+            }
+        }
+        if (!covered)
+        {
+            strncpy_s(out_exes[count], MAX_PROCESS_NAME, fallback_wv_host, _TRUNCATE);
+            count++;
+        }
+    }
+
+    return count;
+}
+
 // Process resolution: src-port -> PID lookups and the PID cache.
 
 // Reusable grow-only scratch buffer for the TCP/UDP owner-PID tables. These lookups run

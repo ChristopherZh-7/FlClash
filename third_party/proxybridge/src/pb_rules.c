@@ -60,6 +60,22 @@ RuleAction check_process_rule_v6(const UINT8 src_ip6[16], UINT16 src_port, const
 
     UINT32 proxy_config_id = 0;
     RuleAction action = match_rule_v6(process_name, dest_ip6, dest_port, is_udp, &proxy_config_id);
+    if (g_tl_rule_id == 0)
+    {
+        char ancestors[6][MAX_PROCESS_NAME];
+        int n = pb_collect_ancestor_exes(pid, process_name, ancestors, 6);
+        for (int i = 0; i < n; i++)
+        {
+            UINT32 anc_cfg = 0;
+            RuleAction anc_act = match_rule_v6(ancestors[i], dest_ip6, dest_port, is_udp, &anc_cfg);
+            if (g_tl_rule_id != 0)
+            {
+                action = anc_act;
+                proxy_config_id = anc_cfg;
+                break;
+            }
+        }
+    }
 
     action = checked_proxy_action(action, proxy_config_id, is_udp);
     if (out_proxy_config_id) *out_proxy_config_id = proxy_config_id;
@@ -839,9 +855,27 @@ RuleAction check_process_rule(UINT32 src_ip, UINT16 src_port, UINT32 dest_ip, UI
     if (!get_process_name_from_pid(pid, process_name, sizeof(process_name)))
         return RULE_ACTION_DIRECT;
 
-    // Use unified rule matching function
+    // Use unified rule matching function; if no explicit rule matches this process
+    // directly (g_tl_rule_id == 0), walk safe ancestor processes (and WebView2
+    // --webview-exe-name fallback) so child/WebView2 helpers inherit their host app's rule.
     UINT32 proxy_config_id = 0;
     RuleAction action = match_rule(process_name, dest_ip, dest_port, is_udp, &proxy_config_id);
+    if (g_tl_rule_id == 0)
+    {
+        char ancestors[6][MAX_PROCESS_NAME];
+        int n = pb_collect_ancestor_exes(pid, process_name, ancestors, 6);
+        for (int i = 0; i < n; i++)
+        {
+            UINT32 anc_cfg = 0;
+            RuleAction anc_act = match_rule(ancestors[i], dest_ip, dest_port, is_udp, &anc_cfg);
+            if (g_tl_rule_id != 0)
+            {
+                action = anc_act;
+                proxy_config_id = anc_cfg;
+                break;
+            }
+        }
+    }
 
     action = checked_proxy_action(action, proxy_config_id, is_udp);
 

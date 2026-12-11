@@ -13,7 +13,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 };
 
 use crate::engine::ConnKiller;
-use crate::paths::{exe_of_pid, reset_hits};
+use crate::paths::{ancestor_exes_of_pid, exe_of_pid, reset_hits};
 
 /// `SetTcpEntry` 使用的 `MIB_TCPROW`：与 `MIB_TCPROW_OWNER_PID` 前五个字段布局一致。
 #[repr(C)]
@@ -40,8 +40,17 @@ pub fn pids_for_exe(exe: &str, path_rule_exes: &[String]) -> Vec<u32> {
         let mut ok = Process32FirstW(snap, &mut entry);
         while ok != 0 {
             let pid = entry.th32ProcessID;
-            if pid != 0 && exe_of_pid(pid).is_some_and(|p| reset_hits(exe, path_rule_exes, &p)) {
-                pids.push(pid);
+            if pid != 0 {
+                if let Some(p) = exe_of_pid(pid) {
+                    let direct = reset_hits(exe, path_rule_exes, &p);
+                    let inherited = !direct
+                        && ancestor_exes_of_pid(pid, &p)
+                            .iter()
+                            .any(|anc| reset_hits(exe, path_rule_exes, anc));
+                    if direct || inherited {
+                        pids.push(pid);
+                    }
+                }
             }
             ok = Process32NextW(snap, &mut entry);
         }

@@ -38,5 +38,49 @@ int main(void)
     CHECK(lb6("::1") && lb6("::ffff:127.0.0.1") && lb6("::ffff:127.9.9.9"));
     CHECK(!lb6("::") && !lb6("::2") && !lb6("::ffff:10.0.0.1") && !lb6("2001:db8::1") && !lb6("::127.0.0.1"));
 
+    /* ================= ancestor inheritance & WebView2 helpers ================= */
+    CHECK(pb_is_inheritance_stop_exe("C:\\Windows\\explorer.exe"));
+    CHECK(pb_is_inheritance_stop_exe("C:\\Windows\\System32\\svchost.exe"));
+    CHECK(pb_is_inheritance_stop_exe("C:\\Program Files\\FlClash\\FlClash.exe"));
+    CHECK(!pb_is_inheritance_stop_exe("C:\\Apps\\WhatsApp.exe"));
+    CHECK(!pb_is_inheritance_stop_exe("C:\\Apps\\Cursor.exe"));
+
+    CHECK(pb_is_independent_browser_exe("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"));
+    CHECK(pb_is_independent_browser_exe("msedge.exe"));
+    CHECK(pb_is_independent_browser_exe("firefox.exe"));
+    CHECK(!pb_is_independent_browser_exe("msedgewebview2.exe"));
+    CHECK(!pb_is_independent_browser_exe("WhatsApp.exe"));
+
+    CHECK(pb_is_webview_host_exe("C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0\\msedgewebview2.exe"));
+    CHECK(pb_is_webview_host_exe("WWAHost.exe"));
+    CHECK(!pb_is_webview_host_exe("chrome.exe"));
+
+    {
+        char out[260];
+        CHECK(pb_extract_webview_exe_name_from_cmdline(
+            L"\"C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\msedgewebview2.exe\" --embedded-browser-webview=1 --webview-exe-name=WhatsApp.exe --webview-exe-version=2.24",
+            out, sizeof(out)));
+        CHECK(_stricmp(out, "WhatsApp.exe") == 0);
+
+        CHECK(pb_extract_webview_exe_name_from_cmdline(
+            L"msedgewebview2.exe --webview-exe-name=\"DeepSeek Harness.exe\" --type=renderer",
+            out, sizeof(out)));
+        CHECK(_stricmp(out, "DeepSeek Harness.exe") == 0);
+
+        CHECK(!pb_extract_webview_exe_name_from_cmdline(
+            L"msedgewebview2.exe --webview-exe-name=..\\evil.exe",
+            out, sizeof(out)));
+        CHECK(!pb_extract_webview_exe_name_from_cmdline(
+            L"msedgewebview2.exe --type=gpu-process --noerrdialogs",
+            out, sizeof(out)));
+    }
+
+    {
+        /* Independent browsers and stop-list processes must never walk upward */
+        char ancs[6][MAX_PROCESS_NAME];
+        CHECK(pb_collect_ancestor_exes(GetCurrentProcessId(), "C:\\Windows\\explorer.exe", ancs, 6) == 0);
+        CHECK(pb_collect_ancestor_exes(GetCurrentProcessId(), "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", ancs, 6) == 0);
+    }
+
     return pbtest_done("test_routa_patches");
 }

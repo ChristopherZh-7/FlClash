@@ -123,6 +123,29 @@ begin
     (ResultCode = 0);
 end;
 
+procedure SyncProcServiceBinariesIfInstalled;
+var
+  DstDir, SrcSvc, DstSvc, SrcDll, DstDll: String;
+  Attempt: Integer;
+begin
+  if IsArm64Host then
+    Exit;
+  DstDir := ExpandConstant('{commonpf64}\FlClash\ProcessRouting');
+  DstSvc := DstDir + '\flclash-procsvc.exe';
+  if (not DirExists(DstDir)) or (not FileExists(DstSvc)) then
+    Exit;
+  SrcSvc := ExpandConstant('{app}\flclash-procsvc.exe');
+  SrcDll := ExpandConstant('{app}\procsvc\ProxyBridgeCore.dll');
+  DstDll := DstDir + '\ProxyBridgeCore.dll';
+  for Attempt := 1 to 6 do
+  begin
+    if (not FileExists(SrcSvc) or FileCopy(SrcSvc, DstSvc, False)) and
+       (not FileExists(SrcDll) or FileCopy(SrcDll, DstDll, False)) then
+      Exit;
+    Sleep(500);
+  end;
+end;
+
 procedure StartProcServiceIfNeeded;
 var
   ResultCode: Integer;
@@ -210,6 +233,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     ClearStaleProxy;
+    SyncProcServiceBinariesIfInstalled;
     StartProcServiceIfNeeded;
   end;
 end;

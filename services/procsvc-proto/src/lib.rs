@@ -2,7 +2,7 @@
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-pub const PROTO_VERSION: u32 = 6;
+pub const PROTO_VERSION: u32 = 7;
 pub const PIPE_NAME: &str = r"\\.\pipe\FlClashProcSvc";
 pub const SERVICE_NAME: &str = "FlClashProcSvc";
 /// 单帧 JSON 正文的最大字节数。

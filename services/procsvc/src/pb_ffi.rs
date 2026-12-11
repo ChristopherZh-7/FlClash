@@ -317,14 +317,27 @@ fn field_str(field: &[c_char]) -> String {
     String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
-/// 把一条原始连接转成 `Flow`：`exe` 为该 PID 的完整路径，按 exe 归到有 ProxyBridge 规则的 Routa 规则上
-/// （按路径的规则优先于按进程名的，见 [`rule_for_exe`]）。
+/// 把一条原始连接转成 `Flow`：优先按 ProxyBridge 实际命中的 `raw.rule_id` 精确归属
+/// （这样父进程继承的 WebView2 / 子进程流量也会自动计入宿主应用卡片），
+/// 未命中时再回退按 `exe` 匹配 [`rule_for_exe`]。
 fn to_flow(raw: &PbFlow, exe: Option<String>, rules: &HashMap<String, Entry>) -> Flow {
-    let rule_id = exe.as_deref().and_then(|exe| {
-        rule_for_exe(
-            rules.iter().filter(|(_, e)| e.pb_rule.is_some()).map(|(id, e)| (id.as_str(), e.exe.as_str())),
-            exe,
-        )
+    let by_pb_rule = (raw.rule_id != 0).then(|| {
+        rules
+            .iter()
+            .filter(|(_, e)| e.pb_rule == Some(raw.rule_id))
+            .map(|(id, _)| id.clone())
+            .min()
+    }).flatten();
+    let rule_id = by_pb_rule.or_else(|| {
+        exe.as_deref().and_then(|exe| {
+            rule_for_exe(
+                rules
+                    .iter()
+                    .filter(|(_, e)| e.pb_rule.is_some())
+                    .map(|(id, e)| (id.as_str(), e.exe.as_str())),
+                exe,
+            )
+        })
     });
     Flow {
         pid: raw.pid,
@@ -653,6 +666,16 @@ mod tests {
         );
         let f = to_flow(&raw(45, "x", 0, false), Some(r"D:\Any\where\baz.EXE".into()), &rules);
         assert_eq!(f.rule_id.as_deref(), Some("r3"));
+
+        // 继承命中的 WebView2 流量：exe 为 msedgewebview2.exe，但 raw.rule_id=7 指向 r1。
+        let mut inherited = raw(46, "web.whatsapp.com", 500, false);
+        inherited.rule_id = 7;
+        let f = to_flow(
+            &inherited,
+            Some(r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\158.0\msedgewebview2.exe".into()),
+            &rules,
+        );
+        assert_eq!(f.rule_id.as_deref(), Some("r1"));
     }
 
     #[test]
