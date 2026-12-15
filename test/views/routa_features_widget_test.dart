@@ -11,7 +11,9 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/config/general.dart';
+import 'package:fl_clash/views/dashboard/layout.dart';
 import 'package:fl_clash/views/dashboard/widgets/live_status.dart';
+import 'package:fl_clash/views/dashboard/widgets/profiles.dart';
 import 'package:fl_clash/views/listeners/proxy_picker_sheet.dart';
 import 'package:fl_clash/views/process_routing/process_entry_badge.dart';
 import 'package:fl_clash/views/process_routing/process_rule_form_sheet.dart';
@@ -1338,6 +1340,109 @@ void main() {
         final rules = container.read(processRoutingSettingProvider).rules;
         expect(rules.any((r) => r.name == 'Discord'), isTrue);
       }
+    },
+  );
+
+  testWidgets(
+    'Dashboard ProfilesCard displays all profiles with quotas and supports 1-click primary switching',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final bridge = _FakeBridge();
+      final container = makeContainer(bridge);
+      addTearDown(container.dispose);
+
+      const gb = 1024 * 1024 * 1024;
+      final profilesNotifier = container.read(profilesProvider.notifier);
+      for (final item in [
+        Profile.normal(
+          label: 'Nexitally_Clash',
+          url: 'https://a.example/sub',
+        ).copyWith(
+          id: 1,
+          subscriptionInfo: SubscriptionInfo(
+            upload: (100 * gb).round(),
+            download: (99.8 * gb).round(),
+            total: 200 * gb,
+          ),
+        ),
+        Profile.normal(label: '雷霆', url: 'https://b.example/sub').copyWith(
+          id: 2,
+          subscriptionInfo: SubscriptionInfo(
+            upload: (0.5 * gb).round(),
+            download: (1.0 * gb).round(),
+            total: 1 * gb,
+          ),
+        ),
+        Profile.normal(
+          label: 'LinkCube',
+          url: 'https://c.example/sub',
+        ).copyWith(
+          id: 3,
+          subscriptionInfo: SubscriptionInfo(
+            upload: (1.1 * gb).round(),
+            download: (7.0 * gb).round(),
+            total: 100 * gb,
+          ),
+        ),
+      ]) {
+        profilesNotifier.put(item);
+      }
+      container.read(currentProfileIdProvider.notifier).value = 1;
+
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: GlobalKey<NavigatorState>(),
+          home: const DashboardDensityScope(
+            density: DashboardDensity.standard,
+            scale: 1.0,
+            child: Center(
+              child: SizedBox(width: 270, height: 176, child: ProfilesCard()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Count chip + all 3 profiles visible simultaneously without overflow.
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('Nexitally_Clash'), findsOneWidget);
+      expect(find.text('雷霆'), findsOneWidget);
+      expect(find.text('LinkCube'), findsOneWidget);
+      final bars = find.byType(FractionallySizedBox);
+      expect(bars, findsNWidgets(3));
+      for (var i = 0; i < 3; i++) {
+        final size = tester.getSize(bars.at(i));
+        expect(size.width, greaterThan(0));
+        expect(size.height, greaterThan(0));
+      }
+      expect(tester.takeException(), isNull);
+
+      // Clicking LinkCube switches it to Primary Profile in one tap.
+      await tester.tap(find.text('LinkCube'));
+      await tester.pumpAndSettle();
+      expect(container.read(currentProfileIdProvider), 3);
+
+      // Compact height (152px) also renders cleanly without overflow.
+      await tester.pumpWidget(
+        _buildApp(
+          container: container,
+          navKey: GlobalKey<NavigatorState>(),
+          home: const DashboardDensityScope(
+            density: DashboardDensity.compact,
+            scale: 1.0,
+            child: Center(
+              child: SizedBox(width: 230, height: 152, child: ProfilesCard()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     },
   );
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fl_clash/common/common.dart';
@@ -75,7 +76,16 @@ class ProfilesCard extends ConsumerWidget {
     final mobile = !density.isDesktop;
     final compact = density.isCompact;
     final appLocalizations = context.appLocalizations;
+    final profiles = ref.watch(profilesProvider);
     final profile = ref.watch(currentProfileProvider);
+    if (profiles.length > 1) {
+      return _MultiProfilesCard(
+        profiles: profiles,
+        currentProfile: profile,
+        mobile: mobile,
+        compact: compact,
+      );
+    }
     final usage = _usageOf(profile);
     final expiry = _expiryOf(profile);
     final updatedAt = profile?.lastUpdateDate;
@@ -206,6 +216,284 @@ const _rowGap = 12.0;
 
 double _widthOf(String text, TextStyle style) =>
     globalState.measure.computeTextSize(Text(text, style: style)).width;
+
+class _MultiProfilesCard extends ConsumerWidget {
+  const _MultiProfilesCard({
+    required this.profiles,
+    required this.currentProfile,
+    required this.mobile,
+    required this.compact,
+  });
+
+  final List<Profile> profiles;
+  final Profile? currentProfile;
+  final bool mobile;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appLocalizations = context.appLocalizations;
+    final urlProfiles = [
+      for (final item in profiles)
+        if (item.type == ProfileType.url) item,
+    ];
+    final syncAll = urlProfiles.isNotEmpty
+        ? _SyncAllButton(profiles: urlProfiles)
+        : null;
+
+    Widget buildRow(Profile item) {
+      final isPrimary = item.id == currentProfile?.id;
+      return _MultiProfileRow(
+        key: ValueKey(item.id),
+        profile: item,
+        isPrimary: isPrimary,
+        compact: compact,
+        onTap: () {
+          if (isPrimary) {
+            _openProfile(context, item);
+          } else {
+            ref.read(currentProfileIdProvider.notifier).value = item.id;
+          }
+        },
+      );
+    }
+
+    return DashboardCard(
+      semanticLabel: appLocalizations.profile,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          DashboardCardHeader(
+            glyph: AppGlyphs.profiles,
+            title: appLocalizations.profile,
+            leading: [DashboardChip(label: '${profiles.length}')],
+            trailing: [
+              if (mobile) ...[
+                ?syncAll,
+                DashboardIconButton(
+                  glyph: AppGlyphs.chevronForward,
+                  tooltip: appLocalizations.profiles,
+                  onPressed: () => showProfilesSheet(context),
+                ),
+              ] else
+                Transform.translate(
+                  offset: const Offset(8, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ?syncAll,
+                      DashboardIconButton(
+                        glyph: AppGlyphs.chevronForward,
+                        tooltip: appLocalizations.profiles,
+                        onPressed: () => showProfilesSheet(context),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          SizedBox(height: mobile ? 10 : (compact ? 4 : 6)),
+          if (mobile)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 190),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: profiles.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 5),
+                itemBuilder: (_, index) => buildRow(profiles[index]),
+              ),
+            )
+          else
+            Expanded(
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(scrollbars: false),
+                child: ListView.separated(
+                  padding: EdgeInsets.zero,
+                  itemCount: profiles.length,
+                  separatorBuilder: (_, _) => SizedBox(height: compact ? 3 : 4),
+                  itemBuilder: (_, index) => buildRow(profiles[index]),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MultiProfileRow extends StatelessWidget {
+  const _MultiProfileRow({
+    super.key,
+    required this.profile,
+    required this.isPrimary,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final Profile profile;
+  final bool isPrimary;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final colors = DashboardColors.of(context);
+    final appLocalizations = context.appLocalizations;
+    final usage = _usageOf(profile);
+    final expiry = _expiryOf(profile);
+    final nearlyUsed = usage != null && usage.share >= _nearlyUsedShare;
+    final statusText = switch ((usage, expiry)) {
+      (final u?, _) =>
+        '${dashboardTraffic(u.used)} / ${dashboardTraffic(u.total)}',
+      (null, final e?) => appLocalizations.profileDaysLeft(_daysLeft(e)),
+      (null, null) => _sourceOf(context, profile.type),
+    };
+    final tooltipParts = <String>[
+      profile.realLabel,
+      if (usage != null)
+        '${dashboardTraffic(usage.used)} / ${dashboardTraffic(usage.total)} (${_percentOf(usage.share)})',
+      if (expiry != null) _expiryText(context, expiry),
+      if (profile.lastUpdateDate?.getLastUpdateTimeDesc(context)
+          case final updated?)
+        appLocalizations.profileUpdatedAt(updated),
+    ];
+    final nameStyle = (compact ? AppTextStyle.caption1 : AppTextStyle.footnote)
+        .of(context, emphasized: isPrimary)
+        .copyWith(
+          color: isPrimary
+              ? colorScheme.onSurface
+              : colorScheme.onSurface.withValues(alpha: 0.84),
+        );
+    final metaStyle = AppTextStyle.caption1
+        .of(context)
+        .toTabular
+        .copyWith(
+          color: nearlyUsed ? colors.warn : colorScheme.onSurfaceVariant,
+          fontWeight: nearlyUsed ? FontWeight.w600 : FontWeight.w400,
+        );
+    final dotColor = isPrimary
+        ? (nearlyUsed ? colors.warn : colorScheme.primary)
+        : (nearlyUsed
+              ? colors.warn.withValues(alpha: 0.72)
+              : colorScheme.outlineVariant);
+    final rowFill = isPrimary
+        ? (nearlyUsed
+              ? colors.warnContainer.withValues(alpha: 0.45)
+              : colorScheme.primary.withValues(alpha: 0.08))
+        : Colors.transparent;
+
+    return Tooltip(
+      message: tooltipParts.join(' · '),
+      child: PressSurface(
+        fill: rowFill,
+        shape: AppShape.all(AppCorner.sm),
+        onPressed: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: compact ? 2.5 : 3,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 3,
+            children: [
+              DashboardCappedRow(
+                spacing: 6,
+                share: 0.54,
+                start: Row(
+                  spacing: 6,
+                  children: [
+                    DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: dotColor,
+                        shape: AppShape.full,
+                      ),
+                      child: SizedBox(
+                        width: isPrimary ? 6 : 5,
+                        height: isPrimary ? 6 : 5,
+                      ),
+                    ),
+                    Expanded(
+                      child: EmojiText(
+                        profile.realLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: nameStyle,
+                      ),
+                    ),
+                  ],
+                ),
+                end: Text(statusText, maxLines: 1, style: metaStyle),
+              ),
+              if (usage != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: SizedBox(
+                    height: 3.5,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ColoredBox(color: colors.tone2),
+                        if (usage.share > 0)
+                          FractionallySizedBox(
+                            alignment: AlignmentDirectional.centerStart,
+                            widthFactor: math.max(usage.share, 0.03),
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: nearlyUsed
+                                    ? colors.warn
+                                    : colorScheme.primary,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncAllButton extends ConsumerWidget {
+  const _SyncAllButton({required this.profiles});
+
+  final List<Profile> profiles;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final anyUpdating = profiles.any(
+      (item) => ref.watch(isUpdatingProvider(item.updatingKey)),
+    );
+    if (anyUpdating) {
+      return const SizedBox.square(
+        dimension: 32,
+        child: Center(child: ActivityIndicator(size: 18)),
+      );
+    }
+    return DashboardIconButton(
+      glyph: AppGlyphs.sync,
+      tooltip: context.appLocalizations.update,
+      onPressed: () => unawaited(
+        globalState.loadingRun(
+          () => ref.read(profilesActionProvider.notifier).updateProfiles(),
+          tag: LoadingTag.profiles,
+        ),
+      ),
+    );
+  }
+}
 
 class _SyncButton extends ConsumerWidget {
   const _SyncButton({required this.profile});
