@@ -90,6 +90,12 @@ class Bootstrap {
     final storedConfig = await preferences.getConfigMap();
     _resetMixedPort = unusableMixedPort(storedConfig?['patchClashConfig']);
     var config = await migration.run();
+    // Older ARM64 releases saved TUN=true when the Apps switch was used.
+    // Only this opt-in build migrates that setting, once per local profile.
+    if (const bool.fromEnvironment('ARM64_PROXY_FIRST') &&
+        system.usesCoreProcessRouting) {
+      config = await preferences.migrateArm64Proxy(config);
+    }
     if (_resetMixedPort != null) {
       await preferences.saveConfig(config);
     }

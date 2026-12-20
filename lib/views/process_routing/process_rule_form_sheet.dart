@@ -487,75 +487,79 @@ class _ProcessRuleFormSheetState extends ConsumerState<ProcessRuleFormSheet> {
                     ),
                 ],
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
-                children: [
-                  Text(
-                    appLocalizations.procFaultPolicy,
-                    style: AppTextStyle.subheadline.of(
-                      context,
-                      emphasized: true,
-                    ),
-                  ),
-                  SegmentedControl<ProcessFaultPolicy>(
-                    value: _onFault,
-                    segments: [
-                      (
-                        ProcessFaultPolicy.direct,
-                        appLocalizations.procFaultDirect,
-                      ),
-                      (
-                        ProcessFaultPolicy.block,
-                        appLocalizations.procFaultBlock,
-                      ),
-                    ],
-                    onChanged: (value) => setState(() => _onFault = value),
-                  ),
-                  if (_onFault == ProcessFaultPolicy.block)
-                    DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: colorScheme.warningContainer,
-                        shape: AppShape.lg,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          appLocalizations.procFaultBlockHint,
-                          style: AppTextStyle.caption1
-                              .of(context)
-                              .copyWith(color: colorScheme.onWarningContainer),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              Card(
-                radius: AppCorner.lg,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              if (!system.usesCoreProcessRouting)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
                   children: [
-                    Expanded(
-                      child: Text(
-                        appLocalizations.procResetOnChange,
-                        style: AppTextStyle.body.of(context),
+                    Text(
+                      appLocalizations.procFaultPolicy,
+                      style: AppTextStyle.subheadline.of(
+                        context,
+                        emphasized: true,
                       ),
                     ),
-                    Switch(
-                      value: _resetOnChange,
-                      onChanged: (value) =>
-                          setState(() => _resetOnChange = value),
+                    SegmentedControl<ProcessFaultPolicy>(
+                      value: _onFault,
+                      segments: [
+                        (
+                          ProcessFaultPolicy.direct,
+                          appLocalizations.procFaultDirect,
+                        ),
+                        (
+                          ProcessFaultPolicy.block,
+                          appLocalizations.procFaultBlock,
+                        ),
+                      ],
+                      onChanged: (value) => setState(() => _onFault = value),
                     ),
+                    if (_onFault == ProcessFaultPolicy.block)
+                      DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: colorScheme.warningContainer,
+                          shape: AppShape.lg,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Text(
+                            appLocalizations.procFaultBlockHint,
+                            style: AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(
+                                  color: colorScheme.onWarningContainer,
+                                ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
-              ),
+              if (!system.usesCoreProcessRouting)
+                Card(
+                  radius: AppCorner.lg,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          appLocalizations.procResetOnChange,
+                          style: AppTextStyle.body.of(context),
+                        ),
+                      ),
+                      Switch(
+                        value: _resetOnChange,
+                        onChanged: (value) =>
+                            setState(() => _resetOnChange = value),
+                      ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),

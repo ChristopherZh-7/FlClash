@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Directory, File, Platform;
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
@@ -248,8 +249,8 @@ class RustProcRouteBridge implements ProcRouteBridge {
   }) async {
     if (!system.usesWinDivertProcessRouting) {
       return ProcSyncSnapshot(
-        component: system.usesTunProcessRouting
-            ? 'tunRequired'
+        component: system.usesCoreProcessRouting
+            ? 'stopped'
             : system.isWindowsArm64
             ? 'unsupportedArm64'
             : 'unsupported',
@@ -320,8 +321,8 @@ class ProcRouteSnapshot extends _$ProcRouteSnapshot
   ProcSyncSnapshot build() => ProcSyncSnapshot(
     component: !system.isWindows
         ? 'unsupported'
-        : system.usesTunProcessRouting
-        ? 'tunRequired'
+        : system.usesCoreProcessRouting
+        ? 'stopped'
         : system.isWindowsArm64
         ? 'unsupportedArm64'
         : 'notInstalled',
@@ -445,12 +446,24 @@ bool _ruleMatchesProcessIdentity(
 
 /// Computes live Upload / Download / Conns telemetry for a routed app card by
 /// combining WinDivert [ProcSyncSnapshot.flows] (x64) and Mihomo [TrackerInfo]
-/// connections (ARM64 TUN + x64 Core).
+/// connections (ARM64 and x64).
 AppTrafficStats computeAppTrafficStats(
   ProcessRule rule, {
   required ProcSyncSnapshot snapshot,
   required List<TrackerInfo> trackers,
+  ListenerStat? listener,
 }) {
+  if (snapshot.component == 'appsOnly' &&
+      listener != null &&
+      listener.running) {
+    return AppTrafficStats(
+      uploadBytes: listener.totalUp,
+      downloadBytes: listener.totalDown,
+      connections: listener.connections,
+      upBps: listener.up,
+      downBps: listener.down,
+    );
+  }
   var flowUp = 0;
   var flowDown = 0;
   var flowConns = 0;
@@ -858,7 +871,9 @@ class ProcRouteAction extends _$ProcRouteAction {
     if (!rule.enabled) {
       saveProcessRule(rule.copyWith(enabled: true));
     }
-    if (!ref.read(processRoutingSettingProvider).enabled) {
+    if (system.usesCoreProcessRouting) {
+      await _prepareCoreLaunch();
+    } else if (!ref.read(processRoutingSettingProvider).enabled) {
       setMasterEnabled(true);
     }
     final procNames = [
@@ -871,58 +886,187 @@ class ProcRouteAction extends _$ProcRouteAction {
     );
   }
 
-  ProcSyncSnapshot _tunSnapshot() {
-    final coreRunning = ref.read(isStartProvider);
-    final tunEnabled = ref.read(patchClashConfigProvider).tun.enable;
-    return coreRunning && tunEnabled
-        ? const ProcSyncSnapshot(component: 'running', confirmed: true)
-        : const ProcSyncSnapshot(component: 'tunRequired', confirmed: false);
+  ProcSyncSnapshot _coreSnapshot() {
+    final proxy = ref.read(proxyStateProvider);
+    final config = ref.read(patchClashConfigProvider);
+    if (!proxy.isStart || ref.read(safeModeProvider)) {
+      return const ProcSyncSnapshot(component: 'stopped');
+    }
+    if (config.mode != Mode.rule) {
+      return const ProcSyncSnapshot(component: 'ruleModeRequired');
+    }
+    if (!config.tun.enable && !proxy.systemProxy) {
+      return const ProcSyncSnapshot(component: 'manualProxy');
+    }
+    return const ProcSyncSnapshot(component: 'running', confirmed: true);
   }
 
-  Future<void> applyTunProcessRouting() async {
-    if (!system.usesTunProcessRouting) {
-      return;
-    }
-    ref.read(procRouteSnapshotProvider.notifier).value = _tunSnapshot();
-    if (ref.read(coreStatusProvider) == CoreStatus.connected &&
-        ref.read(isStartProvider)) {
-      await ref.read(setupActionProvider.notifier).applyProfile(silence: true);
-    }
+  late final _router = ArmAppRouter(
+    Directory('${File(Platform.resolvedExecutable).parent.path}/AppRouter'),
+    (code) {
+      if (ref.mounted && !_closing) {
+        ref.read(procRouteSnapshotProvider.notifier).value = ProcSyncSnapshot(
+          component: 'routerError',
+          componentError: '应用接管进程已退出 ($code)，请重试。',
+        );
+      }
+    },
+  );
+  Future<void> _pendingArm = Future.value();
+  bool _closing = false;
+
+  Future<void> applyCoreProcessRouting() async {
+    if (system.usesCoreProcessRouting) await _scheduleArm(reload: true);
   }
 
-  Future<void> enableTunForProcessRouting() async {
-    if (!system.usesTunProcessRouting) {
-      return;
+  Future<void> enableAppsOnly() async {
+    if (!system.usesCoreProcessRouting) return;
+    if (!ref.read(isStartProvider)) {
+      final started = await ref
+          .read(setupActionProvider.notifier)
+          .setRunning(true, initialize: !ref.read(initProvider));
+      if (!started) throw MessageException(currentAppLocalizations.initFailed);
     }
-    if (!ref.read(patchClashConfigProvider).tun.enable) {
-      ref
-          .read(patchClashConfigProvider.notifier)
-          .update((state) => state.copyWith.tun(enable: true));
+    if (!ref.read(processRoutingSettingProvider).enabled) {
+      setMasterEnabled(true);
+    }
+    await _scheduleArm(reload: true, switchMode: true);
+  }
+
+  Future<ProcSyncSnapshot> _scheduleArm({
+    bool reload = false,
+    bool switchMode = false,
+  }) {
+    final op = _pendingArm
+        .then((_) async {
+          if (_closing || !ref.mounted) {
+            return const ProcSyncSnapshot(component: 'stopped');
+          }
+          try {
+            if (reload &&
+                ref.read(coreStatusProvider) == CoreStatus.connected &&
+                ref.read(isStartProvider)) {
+              if (!await ref
+                  .read(setupActionProvider.notifier)
+                  .applyProfile(silence: true)) {
+                throw StateError('配置应用失败，请检查节点或订阅。');
+              }
+            }
+            final status = _coreSnapshot();
+            final routing = ref.read(processRoutingSettingProvider);
+            if (!routing.enabled ||
+                status.component == 'stopped' ||
+                status.component == 'ruleModeRequired' ||
+                (!switchMode && status.component != 'manualProxy')) {
+              await _router.stop();
+              return status;
+            }
+            final plan = AppRoutePlan.build(
+              routing: routing,
+              custom: ref.read(customListenersProvider),
+              yaml: ref.read(listenerYamlPlanProvider),
+              mixedPort: ref.read(patchClashConfigProvider).mixedPort,
+            );
+            if (plan.proxies.isEmpty) {
+              await _router.stop();
+              return const ProcSyncSnapshot(component: 'noApps');
+            }
+            if (ref
+                .read(networkSettingProvider)
+                .authentication
+                .credentials
+                .isNotEmpty) {
+              throw StateError('当前代理端口启用了认证，本版暂不支持。');
+            }
+            if (!_router.running) {
+              ref.read(procRouteSnapshotProvider.notifier).value =
+                  const ProcSyncSnapshot(component: 'routerStarting');
+            }
+            var listening = false;
+            for (var i = 0; i < 10 && !_closing; i++) {
+              final stats = await _core.getListenerStats().timeout(
+                const Duration(seconds: 3),
+              );
+              if (plan.accepts(stats)) {
+                listening = true;
+                break;
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 250));
+            }
+            if (!listening) throw StateError('未找到应用专用端口，请检查选中的节点并重试。');
+            if (_closing ||
+                routing != ref.read(processRoutingSettingProvider)) {
+              await _router.stop();
+              return const ProcSyncSnapshot(component: 'stopped');
+            }
+            await _router.start(plan);
+            if (_closing ||
+                routing != ref.read(processRoutingSettingProvider) ||
+                !_router.running) {
+              await _router.stop();
+              return const ProcSyncSnapshot(component: 'stopped');
+            }
+            // Disable the two global switches only after the explicit user action
+            // and after every application has been associated with the driver.
+            if (switchMode) {
+              ref
+                  .read(networkSettingProvider.notifier)
+                  .update((s) => s.copyWith(systemProxy: false));
+              ref
+                  .read(patchClashConfigProvider.notifier)
+                  .update((s) => s.copyWith.tun(enable: false));
+            }
+            return const ProcSyncSnapshot(
+              component: 'appsOnly',
+              confirmed: true,
+            );
+          } catch (e) {
+            await _router.stop();
+            return ProcSyncSnapshot(
+              component: 'routerError',
+              componentError: compactError(e),
+            );
+          }
+        })
+        .then((snap) {
+          if (ref.mounted && !_closing) {
+            ref.read(procRouteSnapshotProvider.notifier).value = snap;
+          }
+          return snap;
+        });
+    _pendingArm = op.then<void>((_) {}, onError: (Object _) {});
+    return op;
+  }
+
+  Future<void> _prepareCoreLaunch() async {
+    final setup = ref.read(setupActionProvider.notifier);
+    if (ref.read(patchClashConfigProvider).mode != Mode.rule) {
+      throw MessageException(currentAppLocalizations.procRuleModeRequired);
     }
     if (!ref.read(processRoutingSettingProvider).enabled) {
       ref
           .read(processRoutingSettingProvider.notifier)
           .update((state) => state.copyWith(enabled: true));
     }
-    if (ref.read(coreStatusProvider) == CoreStatus.connected) {
-      if (!ref.read(isStartProvider)) {
-        await ref
-            .read(setupActionProvider.notifier)
-            .setRunning(true, initialize: !ref.read(initProvider));
-      }
-      await ref.read(setupActionProvider.notifier).applyProfile(silence: true);
+    if (!ref.read(isStartProvider) &&
+        !await setup.setRunning(true, initialize: !ref.read(initProvider))) {
+      throw MessageException(currentAppLocalizations.initFailed);
     }
-    ref.read(procRouteSnapshotProvider.notifier).value = _tunSnapshot();
+    if (!await setup.applyProfile(silence: true)) {
+      throw MessageException(currentAppLocalizations.updateFailed);
+    }
+    final snap = await syncNow();
+    if (!snap.confirmed) {
+      throw MessageException(snap.componentError ?? '应用接管未启动');
+    }
   }
 
   Future<ProcSyncSnapshot> syncNow({
     bool retry = false,
     bool fetchFlows = false,
   }) async {
-    if (system.usesTunProcessRouting) {
-      final snap = _tunSnapshot();
-      ref.read(procRouteSnapshotProvider.notifier).value = snap;
-      return snap;
+    if (system.usesCoreProcessRouting) {
+      return _scheduleArm();
     }
     if (!system.usesWinDivertProcessRouting) {
       final unsupported = ProcSyncSnapshot(
@@ -999,6 +1143,12 @@ class ProcRouteAction extends _$ProcRouteAction {
   }
 
   Future<void> goodbyeOnExit() async {
+    if (system.usesCoreProcessRouting) {
+      _closing = true;
+      await _pendingArm.timeout(const Duration(seconds: 2), onTimeout: () {});
+      await _router.stop();
+      return;
+    }
     if (!system.usesWinDivertProcessRouting) {
       return;
     }
@@ -1027,8 +1177,8 @@ class ProcRouteAction extends _$ProcRouteAction {
     if (!system.usesWinDivertProcessRouting) {
       ref
           .read(procRouteSnapshotProvider.notifier)
-          .value = system.usesTunProcessRouting
-          ? _tunSnapshot()
+          .value = system.usesCoreProcessRouting
+          ? _coreSnapshot()
           : ProcSyncSnapshot(
               component: system.isWindowsArm64
                   ? 'unsupportedArm64'
@@ -1300,11 +1450,10 @@ class ProcRouteAction extends _$ProcRouteAction {
     ref
         .read(processRoutingSettingProvider.notifier)
         .update((state) => state.copyWith(enabled: enabled));
-    if (system.usesTunProcessRouting) {
-      if (enabled) {
-        unawaited(enableTunForProcessRouting());
-      } else {
-        unawaited(applyTunProcessRouting());
+    if (system.usesCoreProcessRouting) {
+      // ProcRouteManager applies rule changes while the core is running.
+      if (enabled && !ref.read(isStartProvider)) {
+        _ensureListenersRunning(startCoreIfStopped: true);
       }
     } else if (system.usesWinDivertProcessRouting) {
       unawaited(syncNow(fetchFlows: enabled));
@@ -1464,28 +1613,12 @@ class ProcRouteAction extends _$ProcRouteAction {
       throw MessageException('${app.name} is not installed');
     }
 
-    if (system.usesTunProcessRouting) {
-      if (!ref.read(patchClashConfigProvider).tun.enable) {
-        ref
-            .read(patchClashConfigProvider.notifier)
-            .update((state) => state.copyWith.tun(enable: true));
-      }
-      if (!ref.read(isStartProvider)) {
-        await ref
-            .read(setupActionProvider.notifier)
-            .setRunning(true, initialize: !ref.read(initProvider));
-      }
+    if (system.usesCoreProcessRouting) {
       final existing = ruleForAiApp(app.id);
       if (existing == null || !existing.enabled) {
         setAiAppEnabled(app, true);
       }
-      if (!ref.read(processRoutingSettingProvider).enabled) {
-        ref
-            .read(processRoutingSettingProvider.notifier)
-            .update((state) => state.copyWith(enabled: true));
-      }
-      await ref.read(setupActionProvider.notifier).applyProfile(silence: true);
-      await syncNow();
+      await _prepareCoreLaunch();
       final outcome = await _bridge.launchAiApp(
         processes: app.processes,
         targetKind: info.targetKind!,

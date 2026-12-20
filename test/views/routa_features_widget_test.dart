@@ -1128,7 +1128,7 @@ void main() {
   );
 
   testWidgets(
-    'Native Windows ARM64 enables process routing UI with TUN banner and zero pipe calls',
+    'Native Windows ARM64 shows proxy routing scope without requiring TUN',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 820);
       tester.view.devicePixelRatio = 1.0;
@@ -1160,21 +1160,21 @@ void main() {
         find.text(currentAppLocalizations.procMasterSwitch),
         findsOneWidget,
       );
-      expect(
-        find.text(currentAppLocalizations.procArm64TunRequired),
-        findsOneWidget,
-      );
-      expect(find.text(currentAppLocalizations.procEnableTun), findsOneWidget);
-
-      // Once TUN is enabled while Core is running, the warning banner hides cleanly.
-      container
-          .read(patchClashConfigProvider.notifier)
-          .update((s) => s.copyWith.tun(enable: true));
+      expect(find.textContaining('请先安装 Windows Packet Filter'), findsNothing);
+      container.read(procRouteActionProvider.notifier).setMasterEnabled(true);
       await tester.pumpAndSettle();
-      expect(
-        find.text(currentAppLocalizations.procArm64TunRequired),
-        findsNothing,
-      );
+      expect(find.text('切换到仅应用'), findsOneWidget);
+      await tester.tap(find.text('切换到仅应用'));
+      await tester.pumpAndSettle();
+      expect(container.read(networkSettingProvider).systemProxy, isTrue);
+      expect(container.read(patchClashConfigProvider).tun.enable, isFalse);
+      expect(find.text('请添加应用并选择代理节点。'), findsOneWidget);
+      container.read(procRouteSnapshotProvider.notifier).value =
+          const ProcSyncSnapshot(component: 'appsOnly', confirmed: true);
+      await tester.pumpAndSettle();
+      expect(find.text('仅应用接管已启动'), findsOneWidget);
+      expect(find.textContaining('系统代理和 TUN 已关闭'), findsNothing);
+      expect(find.text('切换到仅应用'), findsNothing);
       expect(bridge.syncCalls, 0);
     },
   );

@@ -25,7 +25,7 @@
 | **多监听器独立端口** | 同时运行默认端口与多个自定义 `Mixed`（HTTP + SOCKS5）、`HTTP`、`SOCKS5` 监听端口；每个端口独立配置分流模式、出口节点/代理组、端口规则、系统代理绑定，实时展示状态、延迟与流量。 |
 | **多配置共享节点池** | 主配置与全部附加配置同时加载进单一 mihomo 核心（自动加 `[配置名]` 前缀），内置附加配置 Fake-IP 与 DNS 保护，彻底解决附加订阅测速 Timeout 问题。 |
 | **ProxyRouter 风格统一「应用」页** | 支持添加 **Windows 本机任意已安装应用**（开始菜单桌面程序、Microsoft Store/MSIX 商店应用、注册表安装项、运行中程序或浏览任意 `.exe`），自动识别主程序与同目录伴生子进程、提取原生高清图标、展示实时上传/下载/连接数并支持卡片内一键切换出口。 |
-| **按应用分流（x64 免 TUN + ARM64 原生 TUN）** | Windows x64 使用 `FlClashProcSvc`（WFP + ProxyBridge + WinDivert）实现免 TUN 进程接管；Windows ARM64 原生版通过 Mihomo TUN 规则实现完整按应用分流。 |
+| **按应用分流（x64 WinDivert + ARM64 ProxiFyre）** | Windows x64 使用 `FlClashProcSvc`（WFP + ProxyBridge + WinDivert）实现免 TUN 进程接管；此 ARM64 测试版内置 ProxiFyre，可配合 Windows Packet Filter 按应用接管。 |
 | **AI 应用快捷推荐** | 折叠式推荐区内置 **ChatGPT / Codex**、**Claude**、**Cursor**、**Antigravity**、**OpenCode**、**Windsurf**、**Trae**，支持故障防泄漏保护（Block）与一键添加/启动。 |
 | **Routa 风格桌面体验** | 桌面端采用居中悬浮弹框（固定顶栏、顶栏搜索、内部独立滚动、固定底栏，不遮挡内容）、4 列宽幅选节点弹窗（支持配置分组筛选、折叠策略组/节点、延迟排序与测速），以及启动即自动运行监听。 |
 
@@ -50,7 +50,7 @@
 - **整应用自动匹配伴生进程**：按应用安装目录自动收集主程序与同目录辅助子进程（如 `Antigravity.exe` + `language_server.exe`、`ChatGPT.exe` + `Codex.exe`、`OpenCode.exe` + `opencode-cli.exe`），不再需要手动逐个抓进程；随时可在卡片编辑中微调进程列表。
 - **原生图标、实时流量与一键切出口**：每张应用卡片显示真实 Windows 图标、运行状态灯、实时 **上传 / 下载 / 连接数**、故障防泄漏开关与卡片内一键出口下拉菜单（默认代理 / 指定节点 / 多端口监听 / 直连 / 阻断）。
 - **AI 应用推荐区**：折叠推荐区内置 [ai-apps.json](assets/data/ai-apps.json)，覆盖 **ChatGPT / Codex**、**Claude**、**Cursor**、**Antigravity**、**OpenCode**、**Windsurf**、**Trae**，一键加入卡片并支持快捷启动。
-- **x64 & ARM64 双架构支持**：x64 端支持免 TUN `FlClashProcSvc` 接管与实时 Flows 查看，ARM64 原生端通过 Mihomo TUN 规则提供一致的应用分流体验。
+- **x64 & ARM64 双架构支持**：x64 端支持免 TUN `FlClashProcSvc` 接管与实时 Flows 查看，ARM64 测试版提供「切换到仅应用」，需要先安装驱动。
 
 ### 5. 桌面端界面与选节点体验
 - **宽幅居中选节点弹窗**：固定尺寸居中悬浮弹框，顶部集成搜索框、延迟排序、批量测速与配置分组筛选胶囊（全部分组 + 各配置）；配置内 `Proxy group` 与 `Proxies` 默认折叠，展开后以 Routa 风格 4 列卡片网格展示延迟与选中状态。
@@ -65,7 +65,7 @@
 | --- | --- | --- |
 | Windows 10 / 11 (x64) | `FlClash-<version>-windows-x64-setup.exe` | 标准 Windows x64 安装包（Inno Setup，中英双语向导），支持开始菜单与桌面快捷方式，卸载时自动清理 `FlClashProcSvc` 与助手服务。 |
 | Windows 10 / 11 (x64) | `FlClash-<version>-windows-x64-portable.zip` | 免安装绿色 x64 便携包，内置主程序 `FlClash.exe`、`FlClashCore.exe`、助手服务、`flclash-procsvc.exe`、`ProxyBridgeCore.dll`、`WinDivert` 及 GeoIP / GeoSite / ASN 数据库。 |
-| Windows 11 (ARM64) | `FlClash-<version>-windows-arm64-setup.exe` | 原生 Windows ARM64 安装包（Inno Setup），内置 Mihomo TUN 按应用分流支持。 |
+| Windows 11 (ARM64) | `FlClash-<version>-windows-arm64-setup.exe` | 原生 Windows ARM64 安装包（Inno Setup），内置 Mihomo 按应用分流支持。 |
 | Windows 11 (ARM64) | `FlClash-<version>-windows-arm64-portable.zip` | 免安装原生 Windows ARM64 绿色便携包。 |
 | 校验文件 | `SHA256SUMS.txt` | 用于校验安装包与压缩包完整性。 |
 
@@ -83,7 +83,8 @@ Get-FileHash .\FlClash-v0.3-windows-x64-setup.exe, .\FlClash-v0.3-windows-arm64-
 2. **管理监听端口**：进入 **监听器（Listeners）**，默认 Mixed 监听器（`127.0.0.1:7890`）打开应用即自动运行；可随时新增端口、点击节点名打开 4 列选节点弹窗切换跨配置节点，或点击卡片上的 **系统代理** 将系统流量切到该端口。
 3. **按应用分流（可选）**：
    - 进入 **应用（Apps）**，点击右上角 **+** 添加本机任意桌面/商店/运行中应用（或从底部 **AI 应用推荐** 一键添加）。
-   - 开启 **进程接管**（x64 首次弹窗安装 `FlClashProcSvc`，ARM64 一键开启 TUN），即可在每张应用卡片上直接下拉切换出口节点或监听器。
+   - 开启 **进程接管**（x64 首次弹窗安装 `FlClashProcSvc`，ARM64 依照 ARM64.txt 安装运行库和驱动后选规则模式），即可在每张应用卡片上直接下拉切换出口节点或监听器。
+   - ARM64 测试版请在应用卡片上指定具体节点，再点「切换到仅应用」。局域网、普通 DNS、未识别和部分提权进程仍可能直连，无 WFP 防泄漏保护。未安装驱动时，Mihomo 规则仍可处理通过本地代理或 TUN 进入的连接。
 4. **查看实时流量与排查**：通过 **仪表盘**、**连接**、**请求**、**DNS 查询** 与 **日志** 实时排查规则命中与节点延迟。
 
 ## 进程分流服务
@@ -113,6 +114,8 @@ Get-FileHash .\FlClash-v0.3-windows-x64-setup.exe, .\FlClash-v0.3-windows-arm64-
 | `third_party/proxybridge/` | C (`ProxyBridgeCore.dll`) | 基于 WinDivert 的按进程 TCP/UDP 转发引擎 |
 
 ## 从源码构建
+
+Windows ARM64 v4 版请参阅[安装包构建与验证指南](installer/BUILD.md)及[仅应用分流使用说明](ARM64.txt)。
 
 Windows x64 构建环境依赖：
 - [Flutter](https://docs.flutter.dev/get-started/install) 3.50+

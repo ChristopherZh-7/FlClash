@@ -130,24 +130,6 @@ class _ProcessRoutingViewState extends ConsumerState<ProcessRoutingView> {
                 ),
               ],
             ]
-          : system.usesTunProcessRouting
-          ? [
-              if (snapshot.component != 'running')
-                PopupMenuItem(
-                  glyph: AppGlyphs.vpn,
-                  label: appLocalizations.procEnableTun,
-                  onPressed: () => unawaited(
-                    globalState.safeRun(action.enableTunForProcessRouting),
-                  ),
-                ),
-              PopupMenuItem(
-                danger: true,
-                glyph: AppGlyphs.delete,
-                label: appLocalizations.procUninstallService,
-                onPressed: () =>
-                    unawaited(globalState.safeRun(action.uninstallService)),
-              ),
-            ]
           : system.isWindowsArm64
           ? [
               PopupMenuItem(
@@ -299,7 +281,8 @@ class _ProcessRuleCardState extends ConsumerState<_ProcessRuleCard> {
     final active =
         widget.masterEnabled &&
         rule.enabled &&
-        widget.snapshot.component == 'running';
+        (widget.snapshot.component == 'appsOnly' ||
+            widget.snapshot.component == 'running');
     final confirmed = active && widget.snapshot.confirmed;
 
     return Card(

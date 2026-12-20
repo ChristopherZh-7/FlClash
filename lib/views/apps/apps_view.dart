@@ -17,7 +17,7 @@ import '../process_routing/service_status_banner.dart';
 import 'app_icon_avatar.dart';
 import 'app_picker_dialog.dart';
 
-/// Unified ProxyRouter-style Apps hub for Windows (x64 WinDivert + ARM64 TUN).
+/// Unified ProxyRouter-style Apps hub for Windows (x64 WinDivert + ARM64 Mihomo).
 ///
 /// Manages any installed desktop, Microsoft Store, running, or custom app as a
 /// single card with real icons, live Upload / Download / Conns telemetry, and
@@ -35,11 +35,23 @@ class _AppsViewState extends ConsumerState<AppsView> {
   final Set<String> _launching = {};
   String _query = '';
   bool _showRecommendations = true;
+  Timer? _stats;
 
   @override
   void initState() {
     super.initState();
     _scrollController = sheetScrollController(context);
+    if (system.usesCoreProcessRouting) {
+      _stats = Timer.periodic(const Duration(seconds: 2), (_) {
+        if (mounted &&
+            ref.read(appVisibleProvider) &&
+            ref.read(procRouteSnapshotProvider).component == 'appsOnly') {
+          unawaited(
+            ref.read(procRouteActionProvider.notifier).refreshListenerStats(),
+          );
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && system.isWindows) {
         final action = ref.read(procRouteActionProvider.notifier);
@@ -56,6 +68,7 @@ class _AppsViewState extends ConsumerState<AppsView> {
 
   @override
   void dispose() {
+    _stats?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
@@ -212,6 +225,7 @@ class _AppsViewState extends ConsumerState<AppsView> {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final routing = ref.watch(processRoutingSettingProvider);
     final snapshot = ref.watch(procRouteSnapshotProvider);
+    final listenerStats = ref.watch(listenerStatsProvider);
     ref.watch(requestsProvider.select((s) => s.revision));
     final trackers = ref.read(requestsProvider).list;
     final runningProcesses = ref.watch(runningProcessesProvider);
@@ -312,22 +326,6 @@ class _AppsViewState extends ConsumerState<AppsView> {
                   unawaited(globalState.safeRun(action.uninstallService)),
             ),
           ],
-        ] else if (system.usesTunProcessRouting) ...[
-          if (snapshot.component != 'running')
-            PopupMenuItem(
-              glyph: AppGlyphs.vpn,
-              label: appLocalizations.procEnableTun,
-              onPressed: () => unawaited(
-                globalState.safeRun(action.enableTunForProcessRouting),
-              ),
-            ),
-          PopupMenuItem(
-            danger: true,
-            glyph: AppGlyphs.delete,
-            label: appLocalizations.procUninstallService,
-            onPressed: () =>
-                unawaited(globalState.safeRun(action.uninstallService)),
-          ),
         ] else if (system.isWindowsArm64)
           PopupMenuItem(
             danger: true,
@@ -371,7 +369,9 @@ class _AppsViewState extends ConsumerState<AppsView> {
                       DecoratedBox(
                         decoration: ShapeDecoration(
                           color:
-                              routing.enabled && snapshot.component == 'running'
+                              routing.enabled &&
+                                  (snapshot.component == 'running' ||
+                                      snapshot.component == 'appsOnly')
                               ? colorScheme.success
                               : colorScheme.outline,
                           shape: AppShape.full,
@@ -396,7 +396,12 @@ class _AppsViewState extends ConsumerState<AppsView> {
                               color: colorScheme.surfaceContainerHighest,
                               foregroundColor: colorScheme.onSurfaceVariant,
                             ),
-                            if (system.usesTunProcessRouting)
+                            if (system.usesCoreProcessRouting &&
+                                ref.watch(
+                                  patchClashConfigProvider.select(
+                                    (s) => s.tun.enable,
+                                  ),
+                                ))
                               TonalChip(
                                 label: 'TUN',
                                 color: colorScheme.primaryContainer,
@@ -414,7 +419,7 @@ class _AppsViewState extends ConsumerState<AppsView> {
                   ),
                 ),
 
-              // 2. Service / TUN status banner (auto-hides when healthy)
+              // 2. Process routing status
               const ProcServiceBanner(),
 
               // 3. Routed Apps Card Grid (ProxyRouter layout)
@@ -479,6 +484,10 @@ class _AppsViewState extends ConsumerState<AppsView> {
                                 rule,
                                 snapshot: snapshot,
                                 trackers: trackers,
+                                listener:
+                                    listenerStats[hiddenProcessListenerName(
+                                      rule.id,
+                                    )],
                               ),
                               isRunning: rule.processes.any(
                                 (p) => runningNames.contains(
@@ -672,7 +681,9 @@ class _RoutedAppCard extends ConsumerWidget {
     final action = ref.read(procRouteActionProvider.notifier);
 
     final active =
-        masterEnabled && rule.enabled && snapshot.component == 'running';
+        masterEnabled &&
+        rule.enabled &&
+        (snapshot.component == 'appsOnly' || snapshot.component == 'running');
     final isBlock = rule.targetKind == ProcessTargetKind.block;
     final isDirect = rule.targetKind == ProcessTargetKind.direct;
 
@@ -912,49 +923,50 @@ class _RoutedAppCard extends ConsumerWidget {
             Row(
               spacing: 8,
               children: [
-                Expanded(
-                  child: PressSurface(
-                    fill: colorScheme.surfaceContainerHigh,
-                    shape: AppShape.lg,
-                    onPressed: system.supportsProcessRouting
-                        ? () => action.toggleRuleFaultPolicy(rule.id)
-                        : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      child: Row(
-                        spacing: 6,
-                        children: [
-                          GlyphIcon(
-                            rule.onFault == ProcessFaultPolicy.block
-                                ? AppGlyphs.warning
-                                : AppGlyphs.checkCircle,
-                            size: 13,
-                            color: rule.onFault == ProcessFaultPolicy.block
-                                ? colorScheme.warning
-                                : colorScheme.onSurfaceVariant,
-                          ),
-                          Expanded(
-                            child: Text(
+                if (!system.usesCoreProcessRouting)
+                  Expanded(
+                    child: PressSurface(
+                      fill: colorScheme.surfaceContainerHigh,
+                      shape: AppShape.lg,
+                      onPressed: system.supportsProcessRouting
+                          ? () => action.toggleRuleFaultPolicy(rule.id)
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          spacing: 6,
+                          children: [
+                            GlyphIcon(
                               rule.onFault == ProcessFaultPolicy.block
-                                  ? appLocalizations.procFaultBlock
-                                  : appLocalizations.procFaultDirect,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.caption1
-                                  .of(context, emphasized: true)
-                                  .copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
+                                  ? AppGlyphs.warning
+                                  : AppGlyphs.checkCircle,
+                              size: 13,
+                              color: rule.onFault == ProcessFaultPolicy.block
+                                  ? colorScheme.warning
+                                  : colorScheme.onSurfaceVariant,
                             ),
-                          ),
-                        ],
+                            Expanded(
+                              child: Text(
+                                rule.onFault == ProcessFaultPolicy.block
+                                    ? appLocalizations.procFaultBlock
+                                    : appLocalizations.procFaultDirect,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyle.caption1
+                                    .of(context, emphasized: true)
+                                    .copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
                 if (canLaunch)
                   PressSurface(
                     fill: colorScheme.surfaceContainerHigh,

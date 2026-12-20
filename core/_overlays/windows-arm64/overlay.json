@@ -1,0 +1,7 @@
+{
+  "Replace": {
+    "Clash.Meta/component/sniffer/dispatcher.go": "_overlays/windows-arm64/Clash.Meta/component/sniffer/dispatcher.go",
+    "Clash.Meta/component/sniffer/flclash_app_ipv6.go": "_overlays/windows-arm64/Clash.Meta/component/sniffer/flclash_app_ipv6.go",
+    "Clash.Meta/component/sniffer/flclash_app_ipv6_test.go": "_overlays/windows-arm64/Clash.Meta/component/sniffer/flclash_app_ipv6_test.go"
+  }
+}

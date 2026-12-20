@@ -7506,29 +7506,35 @@ abstract class AppLocalizations {
   /// **'This x64 build cannot load x64 kernel drivers on Windows ARM64. Install the Windows ARM64 build for native TUN & process routing, or use System Proxy / Listeners.'**
   String get procArm64UnsupportedDesc;
 
-  /// No description provided for @procArm64TunRequired.
+  /// No description provided for @procManualProxy.
   ///
   /// In en, this message translates to:
-  /// **'Enable TUN for ARM64 process routing.'**
-  String get procArm64TunRequired;
+  /// **'Set the app proxy to the FlClash mixed port or enable System Proxy.'**
+  String get procManualProxy;
 
-  /// No description provided for @procArm64TunRequiredDesc.
+  /// No description provided for @procProxyScope.
   ///
   /// In en, this message translates to:
-  /// **'Windows ARM64 routes apps natively via Wintun TUN without WinDivert.'**
-  String get procArm64TunRequiredDesc;
+  /// **'Only connections sent to FlClash follow app rules. Apps that bypass the proxy are not covered.'**
+  String get procProxyScope;
+
+  /// No description provided for @procRuleModeRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Rule mode to use app rules.'**
+  String get procRuleModeRequired;
+
+  /// No description provided for @procEnableProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable system proxy'**
+  String get procEnableProxy;
 
   /// No description provided for @procArm64TunRunning.
   ///
   /// In en, this message translates to:
   /// **'ARM64 native TUN process routing is active.'**
   String get procArm64TunRunning;
-
-  /// No description provided for @procEnableTun.
-  ///
-  /// In en, this message translates to:
-  /// **'Enable TUN'**
-  String get procEnableTun;
 
   /// No description provided for @listenerDefaultName.
   ///

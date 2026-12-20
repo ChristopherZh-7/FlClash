@@ -1,10 +1,129 @@
+import 'package:fl_clash/common/arm_app_router.dart';
 import 'package:fl_clash/common/listener_config.dart';
+import 'package:fl_clash/common/system.dart';
 import 'package:fl_clash/common/task.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
 void main() {
+  group('ARM64 Apps only', () {
+    const config = ProcessRoutingConfig(
+      enabled: true,
+      rules: [
+        ProcessRule(
+          id: 'a',
+          name: 'First',
+          processes: [
+            ProcessEntry(pattern: 'ChatGPT.exe'),
+            ProcessEntry(pattern: 'Codex.exe'),
+            ProcessEntry(pattern: 'CODEX.EXE'),
+            ProcessEntry(pattern: ''),
+            ProcessEntry(pattern: '*'),
+            ProcessEntry(pattern: 'FlClashCore.exe'),
+          ],
+          targetKind: ProcessTargetKind.proxy,
+          targetValue: 'A',
+        ),
+        ProcessRule(
+          id: 'b',
+          name: 'Second',
+          processes: [
+            ProcessEntry(
+              pattern: r'C:\Bin\Two.exe',
+              kind: ProcessMatchKind.path,
+            ),
+          ],
+          targetKind: ProcessTargetKind.proxy,
+          targetValue: 'B',
+        ),
+        ProcessRule(
+          id: 'c',
+          name: 'Off',
+          enabled: false,
+          processes: [ProcessEntry(pattern: 'Off.exe')],
+        ),
+        ProcessRule(
+          id: 'd',
+          name: 'Direct',
+          targetKind: ProcessTargetKind.direct,
+          processes: [ProcessEntry(pattern: 'Direct.exe')],
+        ),
+        ProcessRule(
+          id: 'e',
+          name: 'Block',
+          targetKind: ProcessTargetKind.block,
+          processes: [ProcessEntry(pattern: 'Block.exe')],
+        ),
+      ],
+    );
+    final yaml = buildListenerYamlPlan(
+      customListeners: [],
+      processRouting: armListenerRules(config),
+      armRouting: true,
+      reservedPorts: {37800},
+      validOutbounds: {'A', 'B'},
+    );
+    test('separate ports, paths first, no extra apps or catch-all', () {
+      final plan = AppRoutePlan.build(
+        routing: config,
+        custom: [],
+        yaml: yaml,
+        mixedPort: 7890,
+      );
+      expect(plan.proxies, hasLength(3));
+      expect(plan.proxies.first['appNames'], [r'C:\Bin\Two.exe']);
+      expect(plan.proxies.first['socks5ProxyEndpoint'], '127.0.0.1:37802');
+      expect(plan.proxies[1]['appNames'], ['ChatGPT.exe', 'Codex.exe']);
+      expect(plan.proxies[1]['socks5ProxyEndpoint'], '127.0.0.1:37801');
+      expect(plan.proxies.last['appNames'], ['Block.exe']);
+      expect(yaml.listeners.last['proxy'], 'REJECT');
+      expect(
+        plan.excludes,
+        containsAll(['Direct.exe', 'FlClashCore.exe', 'ProxiFyre.exe']),
+      );
+      expect(plan.json, isNot(contains('Off.exe')));
+      expect(plan.accepts([]), isFalse);
+      expect(
+        plan.accepts([
+          for (final e in plan.listeners.entries)
+            ListenerStat(
+              name: e.key,
+              running: true,
+              address: '127.0.0.1:${e.value}',
+            ),
+        ]),
+        isTrue,
+      );
+    });
+    test('master off means no redirects', () {
+      expect(
+        AppRoutePlan.build(
+          routing: config.copyWith(enabled: false),
+          custom: [],
+          yaml: yaml,
+          mixedPort: 7890,
+        ).proxies,
+        isEmpty,
+      );
+    });
+    test('missing node does not fall through to the default proxy', () {
+      final missing = buildListenerYamlPlan(
+        customListeners: [],
+        processRouting: armListenerRules(config),
+        armRouting: true,
+        validOutbounds: {'B'},
+      );
+      expect(
+        missing.listeners.any(
+          (s) => s['name'] == hiddenProcessListenerName('a'),
+        ),
+        isFalse,
+      );
+      expect(missing.listeners.first['proxy'], 'B');
+      expect(missing.listeners.first['port'], 37801);
+    });
+  });
   group('buildListenerYamlPlan', () {
     test(
       'generates multiple listeners, sub-rules, and hidden process ports',
@@ -550,20 +669,33 @@ void main() {
         final normal = await makeRealProfileTask(state);
         final parsed = loadYaml(normal.yaml) as YamlMap;
         final listeners = parsed['listeners'] as YamlList;
-        expect(listeners, hasLength(2));
+        expect(listeners, hasLength(system.supportsProcessRouting ? 2 : 1));
         expect((listeners[0] as YamlMap)['name'], 'fl_listener_l1');
-        expect((listeners[1] as YamlMap)['name'], 'fl_proc_aiapp_chatgpt');
+        if (system.supportsProcessRouting) {
+          expect((listeners[1] as YamlMap)['name'], 'fl_proc_aiapp_chatgpt');
+        }
+        if (system.usesCoreProcessRouting) {
+          expect(listeners[1]['listen'], '127.0.0.1');
+          expect(listeners[1]['proxy'], 'SG 01');
+          expect(parsed['tun']['enable'], isFalse);
+          expect(parsed['find-process-mode'], 'always');
+          expect(parsed['rules'].first, 'PROCESS-NAME,ChatGPT.exe,SG 01');
+        }
         final subRules = parsed['sub-rules'] as YamlMap;
         expect(subRules['__fl_listener_l1'], isNotNull);
 
         final safe = await makeRealProfileTask(state.copyWith(safeMode: true));
         final safeParsed = loadYaml(safe.yaml) as YamlMap;
         expect(safeParsed['listeners'], isEmpty);
+        expect(
+          safeParsed['rules'],
+          isNot(contains('PROCESS-NAME,ChatGPT.exe,SG 01')),
+        );
       },
     );
 
     test(
-      'buildTunProcessRules emits Path before Name, supports listener SUB-RULE and parentheses fallback',
+      'buildCoreProcessRules emits Path before Name, supports listener SUB-RULE and parentheses fallback',
       () {
         const listeners = [
           CustomListener(
@@ -626,7 +758,7 @@ void main() {
           ],
         );
 
-        final rules = buildTunProcessRules(
+        final rules = buildCoreProcessRules(
           processRouting: routing,
           customListeners: listeners,
           validOutbounds: const {'SG 01'},

@@ -283,7 +283,9 @@ class _AiAppCard extends ConsumerWidget {
     final running = detect?.running ?? false;
     final ruleEnabled = rule?.enabled ?? false;
     final active =
-        masterEnabled && ruleEnabled && snapshot.component == 'running';
+        masterEnabled &&
+        ruleEnabled &&
+        (snapshot.component == 'appsOnly' || snapshot.component == 'running');
 
     final selectedProxy = rule?.targetKind == ProcessTargetKind.proxy
         ? rule?.targetValue

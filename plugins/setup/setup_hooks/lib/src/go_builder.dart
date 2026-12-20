@@ -89,11 +89,21 @@ class GoBuilder {
       '-X $_versionSymbol=${config.coreVersion}',
   ].join(' ');
 
+  String? _overlayDir(Target target) =>
+      target.goos == 'windows' && target.goarch == 'arm64'
+      ? '_overlays/windows-arm64'
+      : null;
+
+  List<String> _sourceFlags(Target target) => [
+    '-tags=${config.tags}',
+    if (_overlayDir(target) case final dir?) '-overlay=$dir/overlay.json',
+  ];
+
   List<String> _buildArguments(Target target, {String? outFile}) => [
     'build',
     '-trimpath',
     '-ldflags=${_ldflags()}',
-    '-tags=${config.tags}',
+    ..._sourceFlags(target),
     if (outFile != null) ...['-o', outFile],
     _mainPackage,
   ];
@@ -135,7 +145,11 @@ class GoBuilder {
     final goEnv = jsonDecode((goEnvResult.stdout as String).trim());
     builder.addValue('go_env', goEnv);
 
-    final inputs = _resolveGoInputs(env);
+    final inputs = _resolveGoInputs(target, env);
+    // go list reports the virtual paths, so hash the overlay sources as well.
+    if (_overlayDir(target) case final dir?) {
+      inputs.addAll(collectFiles(p.join(_corePath, dir)));
+    }
     final goWork = (goEnv as Map<String, dynamic>)['GOWORK'];
     if (goWork is String && goWork.isNotEmpty && goWork != 'off') {
       inputs.add(goWork);
@@ -148,12 +162,12 @@ class GoBuilder {
     return builder.finishWithInputs();
   }
 
-  Set<String> _resolveGoInputs(Map<String, String> environment) {
+  Set<String> _resolveGoInputs(Target target, Map<String, String> environment) {
     const template =
         r'''{{range .GoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .CgoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .CFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .CXXFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .MFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .HFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .FFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .SFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .SwigFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .SwigCXXFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .SysoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .EmbedFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{with .Module}}{{if .GoMod}}{{.GoMod}}{{"\n"}}{{end}}{{end}}''';
     final result = runCommand(
       'go',
-      ['list', '-deps', '-tags=${config.tags}', '-f', template, _mainPackage],
+      ['list', '-deps', ..._sourceFlags(target), '-f', template, _mainPackage],
       workingDirectory: _corePath,
       environment: environment,
     );

@@ -60,61 +60,58 @@ class _ProcServiceBannerState extends ConsumerState<ProcServiceBanner> {
       );
     }
 
-    if (system.usesTunProcessRouting) {
-      final coreRunning = ref.watch(isStartProvider);
-      final tunEnabled = ref.watch(
-        patchClashConfigProvider.select((state) => state.tun.enable),
+    if (system.usesCoreProcessRouting) {
+      final zh = Localizations.localeOf(context).languageCode == 'zh';
+      final ready = snapshot.component == 'appsOnly';
+      final starting = snapshot.component == 'routerStarting';
+      final enabled = ref.watch(
+        processRoutingSettingProvider.select((s) => s.enabled),
       );
-      final tunReady = coreRunning && tunEnabled;
-      if (tunReady && !widget.showWhenHealthy) {
-        return const SizedBox.shrink();
-      }
-      final bg = tunReady
+      final title = switch (snapshot.component) {
+        'ruleModeRequired' => appLocalizations.procRuleModeRequired,
+        'stopped' => appLocalizations.memoryCoreNotRunning,
+        'routerError' => snapshot.componentError ?? 'ProxiFyre',
+        'routerStarting' =>
+          zh ? '正在检查驱动和应用端口…' : 'Checking driver and app ports…',
+        'noApps' => zh ? '请添加应用并选择代理节点。' : 'Add an app and select a proxy.',
+        'appsOnly' => zh ? '仅应用接管已启动' : 'App routing started',
+        _ => zh ? '仅代理选中的应用' : 'Route selected apps only',
+      };
+      final bg = ready
           ? colorScheme.successContainer
           : colorScheme.warningContainer;
-      final fg = tunReady
+      final fg = ready
           ? colorScheme.onSuccessContainer
           : colorScheme.onWarningContainer;
       return DecoratedBox(
         decoration: ShapeDecoration(color: bg, shape: AppShape.xl),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 8,
+          child: Row(
+            spacing: 10,
             children: [
-              Row(
-                spacing: 10,
-                children: [
-                  GlyphIcon(
-                    tunReady ? AppGlyphs.checkCircle : AppGlyphs.warning,
-                    size: 18,
-                    color: fg,
-                  ),
-                  Expanded(
-                    child: Text(
-                      tunReady
-                          ? appLocalizations.procArm64TunRunning
-                          : appLocalizations.procArm64TunRequired,
-                      style: AppTextStyle.subheadline
-                          .of(context, emphasized: true)
-                          .copyWith(color: fg),
-                    ),
-                  ),
-                  if (_busy)
-                    const ActivityIndicator(size: 16)
-                  else if (!tunReady)
-                    FilledButton(
-                      onPressed: () =>
-                          unawaited(_run(action.enableTunForProcessRouting)),
-                      child: Text(appLocalizations.procEnableTun),
-                    ),
-                ],
+              GlyphIcon(
+                ready ? AppGlyphs.checkCircle : AppGlyphs.warning,
+                size: 18,
+                color: fg,
               ),
-              if (!tunReady)
-                Text(
-                  appLocalizations.procArm64TunRequiredDesc,
-                  style: AppTextStyle.caption1.of(context).copyWith(color: fg),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTextStyle.subheadline
+                      .of(context, emphasized: true)
+                      .copyWith(color: fg),
+                ),
+              ),
+              if (_busy || starting)
+                const ActivityIndicator(size: 16)
+              else if (!ready &&
+                  enabled &&
+                  snapshot.component != 'ruleModeRequired' &&
+                  snapshot.component != 'noApps')
+                FilledButton(
+                  onPressed: () => unawaited(_run(action.enableAppsOnly)),
+                  child: Text(zh ? '切换到仅应用' : 'Apps only'),
                 ),
             ],
           ),

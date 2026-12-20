@@ -72,13 +72,12 @@ class System {
   /// Windows x64 uses the WinDivert `FlClashProcSvc` engine.
   bool get usesWinDivertProcessRouting => isWindows && !isWindowsArm64;
 
-  /// Native Windows ARM64 uses Mihomo's Wintun ARM64 TUN engine with
-  /// `PROCESS-PATH` / `PROCESS-NAME` rules (no x64 WinDivert driver needed).
-  bool get usesTunProcessRouting => isNativeWindowsArm64;
+  /// Mihomo identifies local clients of a proxy listener as well as TUN flows.
+  bool get usesCoreProcessRouting => isNativeWindowsArm64;
 
   /// True when process routing can run on this host/build.
   bool get supportsProcessRouting =>
-      usesWinDivertProcessRouting || usesTunProcessRouting;
+      usesWinDivertProcessRouting || usesCoreProcessRouting;
 
   static bool _detectWindowsArm64() {
     if (!Platform.isWindows) {

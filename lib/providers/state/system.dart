@@ -6,14 +6,26 @@ UpdateParams updateParams(Ref ref) {
     networkSettingProvider.select((state) => state.authentication),
   );
   final options = ref.watch(coreOptionsProvider);
+  final matchApps =
+      system.usesCoreProcessRouting &&
+      !ref.watch(safeModeProvider) &&
+      ref.watch(
+        processRoutingSettingProvider.select(
+          (s) => s.enabled && s.rules.any((r) => r.enabled),
+        ),
+      );
   final overrideMixedPortToZero = ref.watch(
     listenerYamlPlanProvider.select((plan) => plan.overrideMixedPortToZero),
   );
   return ref.watch(
     patchClashConfigProvider.select((state) {
-      final effective = overrideMixedPortToZero
-          ? state.copyWith(mixedPort: 0)
-          : state;
+      // Keep process lookup enabled after a live configuration update.
+      final effective = state.copyWith(
+        mixedPort: overrideMixedPortToZero ? 0 : state.mixedPort,
+        findProcessMode: matchApps
+            ? FindProcessMode.always
+            : state.findProcessMode,
+      );
       return effective.toUpdateParams(
         authentication: authentication.credentials,
         options: options,
@@ -48,7 +60,9 @@ CoreOptions coreOptions(Ref ref) {
 @riverpod
 ListenerYamlPlan listenerYamlPlan(Ref ref) {
   final customListeners = ref.watch(customListenersProvider);
-  final processRouting = system.usesWinDivertProcessRouting
+  final processRouting = system.usesCoreProcessRouting
+      ? armListenerRules(ref.watch(processRoutingSettingProvider))
+      : system.usesWinDivertProcessRouting
       ? ref.watch(processRoutingSettingProvider)
       : defaultProcessRoutingConfig;
   final authentication = ref.watch(
@@ -67,6 +81,7 @@ ListenerYamlPlan listenerYamlPlan(Ref ref) {
     ),
   );
   return buildListenerYamlPlan(
+    armRouting: system.usesCoreProcessRouting,
     customListeners: customListeners,
     processRouting: processRouting,
     defaultMixedPort: ports.mixedPort,

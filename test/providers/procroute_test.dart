@@ -298,7 +298,7 @@ void main() {
   );
 
   test(
-    'Native Windows ARM64 uses Mihomo TUN process routing without pipe calls',
+    'ARM64 applies process rules with the proxy alone and preserves TUN',
     () async {
       loadAppLocalizations(const Locale('zh'));
       system.debugWindowsArm64Override = true;
@@ -309,7 +309,7 @@ void main() {
       });
 
       expect(system.usesWinDivertProcessRouting, isFalse);
-      expect(system.usesTunProcessRouting, isTrue);
+      expect(system.usesCoreProcessRouting, isTrue);
       expect(system.supportsProcessRouting, isTrue);
 
       final armContainer = ProviderContainer(
@@ -318,23 +318,38 @@ void main() {
       addTearDown(armContainer.dispose);
 
       final action = armContainer.read(procRouteActionProvider.notifier);
-      expect(
-        armContainer.read(procRouteSnapshotProvider).component,
-        'tunRequired',
-      );
+      expect(armContainer.read(procRouteSnapshotProvider).component, 'stopped');
 
       final snapOff = await action.syncNow(fetchFlows: true);
-      expect(snapOff.component, 'tunRequired');
+      expect(snapOff.component, 'stopped');
       expect(bridge.lastDesired, isNull);
 
       armContainer.read(runTimeProvider.notifier).value = 1000;
-      await action.enableTunForProcessRouting();
-      expect(armContainer.read(patchClashConfigProvider).tun.enable, isTrue);
+      action.setMasterEnabled(true);
+      await action.syncNow();
+      expect(armContainer.read(patchClashConfigProvider).tun.enable, isFalse);
+      armContainer
+          .read(networkSettingProvider.notifier)
+          .update((s) => s.copyWith(systemProxy: false));
+      expect((await action.syncNow()).component, 'noApps');
+      expect(armContainer.read(patchClashConfigProvider).tun.enable, isFalse);
+      armContainer
+          .read(networkSettingProvider.notifier)
+          .update((s) => s.copyWith(systemProxy: true));
+      await action.syncNow();
+      expect(armContainer.read(networkSettingProvider).systemProxy, isTrue);
+      expect(armContainer.read(patchClashConfigProvider).tun.enable, isFalse);
       expect(armContainer.read(processRoutingSettingProvider).enabled, isTrue);
       expect(armContainer.read(procRouteSnapshotProvider).component, 'running');
       expect(armContainer.read(procRouteSnapshotProvider).confirmed, isTrue);
       expect(bridge.lastDesired, isNull);
 
+      armContainer
+          .read(patchClashConfigProvider.notifier)
+          .update((s) => s.copyWith.tun(enable: true));
+      action.setMasterEnabled(false);
+      action.setMasterEnabled(true);
+      expect(armContainer.read(patchClashConfigProvider).tun.enable, isTrue);
       await action.goodbyeOnExit();
       expect(bridge.goodbyeCalled, isFalse);
     },
@@ -461,9 +476,7 @@ void main() {
             received: 99999,
           ),
         ],
-        ruleRates: {
-          'app_chatgpt': ProcRuleRate(upBps: 512, downBps: 4096),
-        },
+        ruleRates: {'app_chatgpt': ProcRuleRate(upBps: 512, downBps: 4096)},
       );
       final statsWinDivert = computeAppTrafficStats(
         rule,

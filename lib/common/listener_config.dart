@@ -248,6 +248,7 @@ ListenerYamlPlan buildListenerYamlPlan({
   required ProcessRoutingConfig processRouting,
   Set<int> reservedPorts = const {},
   Set<String>? validOutbounds,
+  bool armRouting = false,
   int defaultMixedPort = 0,
   bool defaultAllowLan = false,
   List<String> authentication = const [],
@@ -353,6 +354,8 @@ ListenerYamlPlan buildListenerYamlPlan({
       usedPorts.add(port);
       hiddenRulePorts[rule.id] = port;
       final hasValidProxy = _isUsableOutbound(targetProxy, validOutbounds);
+      // Preserve port allocation when an exit disappears, but never fall back to profile rules.
+      if (armRouting && !hasValidProxy) continue;
       listeners.add(<String, dynamic>{
         'name': hiddenProcessListenerName(rule.id),
         'type': 'socks',
@@ -373,11 +376,10 @@ ListenerYamlPlan buildListenerYamlPlan({
 }
 
 /// Generates top-priority Mihomo `PROCESS-PATH` / `PROCESS-NAME` / `SUB-RULE`
-/// rules for native Windows ARM64 where Mihomo's Wintun ARM64 TUN handles
-/// per-process routing without WinDivert.
+/// rules for ARM64. Both proxy listeners and TUN feed the same rule engine.
 ///
 /// Path entries are emitted before Name entries to match WinDivert specificity.
-List<String> buildTunProcessRules({
+List<String> buildCoreProcessRules({
   required ProcessRoutingConfig processRouting,
   required List<CustomListener> customListeners,
   Set<String>? validOutbounds,

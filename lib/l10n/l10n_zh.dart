@@ -4025,17 +4025,19 @@ class AppLocalizationsZh extends AppLocalizations {
       '当前 x64 版本无法在 ARM64 内核加载驱动，请安装 Windows ARM64 版本（原生 Wintun TUN 支持进程分流），或使用系统代理 / 多端口入站。';
 
   @override
-  String get procArm64TunRequired => '开启 TUN 以启用 ARM64 进程分流。';
+  String get procManualProxy => '请将应用代理指向 FlClash 混合端口，或开启系统代理。';
 
   @override
-  String get procArm64TunRequiredDesc =>
-      'Windows ARM64 通过原生 Wintun TUN 匹配进程规则，无需 WinDivert 驱动。';
+  String get procProxyScope => '只有经过 FlClash 的连接会匹配进程规则。绕过代理的连接不受控制。';
+
+  @override
+  String get procRuleModeRequired => '请切换到规则模式以使用进程分流。';
+
+  @override
+  String get procEnableProxy => '开启系统代理';
 
   @override
   String get procArm64TunRunning => 'ARM64 原生 TUN 进程分流运行中。';
-
-  @override
-  String get procEnableTun => '开启 TUN';
 
   @override
   String get listenerDefaultName => '默认监听器';

@@ -135,6 +135,21 @@ class Preferences {
     return preferences?.setString(configKey, json.encode(config)) ?? false;
   }
 
+  Future<Config> migrateArm64Proxy(Config config) async {
+    const key = 'arm64ProxyFirstRunDone';
+    final store = await _store.value;
+    if (store == null || store.getBool(key) == true) return config;
+    if (config.processRouting.enabled &&
+        config.networkProps.systemProxy &&
+        config.patchClashConfig.mode == Mode.rule &&
+        config.patchClashConfig.tun.enable) {
+      config = config.copyWith.patchClashConfig.tun(enable: false);
+      if (!await saveConfig(config)) return config;
+    }
+    await store.setBool(key, true);
+    return config;
+  }
+
   Future<SystemDnsRecord?> getSystemDnsRecord() async {
     try {
       final sharedPreferencesIns = await _store.value;

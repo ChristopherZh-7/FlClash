@@ -35,9 +35,11 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
                 .read(procRouteActionProvider.notifier)
                 .syncNow(fetchFlows: next.enabled),
           );
-        } else if (system.usesTunProcessRouting) {
+        } else if (system.usesCoreProcessRouting) {
           unawaited(
-            ref.read(procRouteActionProvider.notifier).applyTunProcessRouting(),
+            ref
+                .read(procRouteActionProvider.notifier)
+                .applyCoreProcessRouting(),
           );
         }
       }
@@ -51,14 +53,17 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
         );
       }
     });
-    ref.listenManual(
-      patchClashConfigProvider.select((state) => state.tun.enable),
-      (prev, next) {
-        if (prev != next && system.usesTunProcessRouting) {
+    if (system.usesCoreProcessRouting) {
+      void refresh() =>
           unawaited(ref.read(procRouteActionProvider.notifier).syncNow());
-        }
-      },
-    );
+      ref.listenManual(
+        patchClashConfigProvider.select((s) => (s.tun.enable, s.mode)),
+        (_, _) => refresh(),
+      );
+      ref.listenManual(proxyStateProvider, (_, _) => refresh());
+      ref.listenManual(listenerYamlPlanProvider, (_, _) => refresh());
+      ref.listenManual(coreStatusProvider, (_, _) => refresh());
+    }
     ref.listenManual(isStartProvider, (prev, next) {
       if (prev != next) {
         if (system.usesWinDivertProcessRouting &&
@@ -68,8 +73,6 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
                 .read(procRouteActionProvider.notifier)
                 .syncNow(fetchFlows: true),
           );
-        } else if (system.usesTunProcessRouting) {
-          unawaited(ref.read(procRouteActionProvider.notifier).syncNow());
         }
         if (next) {
           unawaited(
@@ -100,7 +103,7 @@ class _ProcRouteManagerState extends ConsumerState<ProcRouteManager> {
         return;
       }
       _resyncTimers();
-      if (system.usesTunProcessRouting) {
+      if (system.usesCoreProcessRouting) {
         unawaited(ref.read(procRouteActionProvider.notifier).syncNow());
       } else if (ref.read(processRoutingSettingProvider).enabled) {
         unawaited(

@@ -4312,18 +4312,22 @@ class AppLocalizationsFr extends AppLocalizations {
       'This x64 build cannot load x64 kernel drivers on Windows ARM64. Install the Windows ARM64 build for native TUN & process routing, or use System Proxy / Listeners.';
 
   @override
-  String get procArm64TunRequired => 'Enable TUN for ARM64 process routing.';
+  String get procManualProxy =>
+      'Set the app proxy to the FlClash mixed port or enable System Proxy.';
 
   @override
-  String get procArm64TunRequiredDesc =>
-      'Windows ARM64 routes apps natively via Wintun TUN without WinDivert.';
+  String get procProxyScope =>
+      'Only connections sent to FlClash follow app rules. Apps that bypass the proxy are not covered.';
+
+  @override
+  String get procRuleModeRequired => 'Switch to Rule mode to use app rules.';
+
+  @override
+  String get procEnableProxy => 'Enable system proxy';
 
   @override
   String get procArm64TunRunning =>
       'ARM64 native TUN process routing is active.';
-
-  @override
-  String get procEnableTun => 'Enable TUN';
 
   @override
   String get listenerDefaultName => 'Écoute par défaut';

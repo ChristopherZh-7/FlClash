@@ -53,6 +53,35 @@ void main() {
   });
 
   group('config', () {
+    test('ARM64 proxy migration switches off old Apps TUN only once', () async {
+      const original = Config(
+        themeProps: defaultThemeProps,
+        currentProfileId: 42,
+        patchClashConfig: PatchClashConfig(tun: Tun(enable: true)),
+        processRouting: ProcessRoutingConfig(enabled: true),
+      );
+      final updated = await preferences.migrateArm64Proxy(original);
+      expect(updated, original.copyWith.patchClashConfig.tun(enable: false));
+      expect(
+        (await preferences.getConfig())!.patchClashConfig.tun.enable,
+        isFalse,
+      );
+      expect(await preferences.migrateArm64Proxy(original), original);
+    });
+
+    test(
+      'ARM64 proxy migration preserves TUN without a system proxy',
+      () async {
+        const original = Config(
+          themeProps: defaultThemeProps,
+          networkProps: NetworkProps(systemProxy: false),
+          patchClashConfig: PatchClashConfig(tun: Tun(enable: true)),
+          processRouting: ProcessRoutingConfig(enabled: true),
+        );
+        expect(await preferences.migrateArm64Proxy(original), original);
+      },
+    );
+
     test('getConfig returns null when nothing is stored', () async {
       expect(await preferences.getConfig(), isNull);
     });
