@@ -1172,7 +1172,8 @@ void main() {
       container.read(procRouteSnapshotProvider.notifier).value =
           const ProcSyncSnapshot(component: 'appsOnly', confirmed: true);
       await tester.pumpAndSettle();
-      expect(find.text('仅应用接管已启动'), findsOneWidget);
+      expect(find.text('仅应用接管已启动'), findsNothing);
+      expect(find.text('App routing started'), findsNothing);
       expect(find.textContaining('系统代理和 TUN 已关闭'), findsNothing);
       expect(find.text('切换到仅应用'), findsNothing);
       expect(bridge.syncCalls, 0);

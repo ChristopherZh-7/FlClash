@@ -62,7 +62,7 @@ class _ProcServiceBannerState extends ConsumerState<ProcServiceBanner> {
 
     if (system.usesCoreProcessRouting) {
       final zh = Localizations.localeOf(context).languageCode == 'zh';
-      final ready = snapshot.component == 'appsOnly';
+      if (snapshot.component == 'appsOnly') return const SizedBox.shrink();
       final starting = snapshot.component == 'routerStarting';
       final enabled = ref.watch(
         processRoutingSettingProvider.select((s) => s.enabled),
@@ -74,15 +74,10 @@ class _ProcServiceBannerState extends ConsumerState<ProcServiceBanner> {
         'routerStarting' =>
           zh ? '正在检查驱动和应用端口…' : 'Checking driver and app ports…',
         'noApps' => zh ? '请添加应用并选择代理节点。' : 'Add an app and select a proxy.',
-        'appsOnly' => zh ? '仅应用接管已启动' : 'App routing started',
         _ => zh ? '仅代理选中的应用' : 'Route selected apps only',
       };
-      final bg = ready
-          ? colorScheme.successContainer
-          : colorScheme.warningContainer;
-      final fg = ready
-          ? colorScheme.onSuccessContainer
-          : colorScheme.onWarningContainer;
+      final bg = colorScheme.warningContainer;
+      final fg = colorScheme.onWarningContainer;
       return DecoratedBox(
         decoration: ShapeDecoration(color: bg, shape: AppShape.xl),
         child: Padding(
@@ -90,11 +85,7 @@ class _ProcServiceBannerState extends ConsumerState<ProcServiceBanner> {
           child: Row(
             spacing: 10,
             children: [
-              GlyphIcon(
-                ready ? AppGlyphs.checkCircle : AppGlyphs.warning,
-                size: 18,
-                color: fg,
-              ),
+              GlyphIcon(AppGlyphs.warning, size: 18, color: fg),
               Expanded(
                 child: Text(
                   title,
@@ -105,8 +96,7 @@ class _ProcServiceBannerState extends ConsumerState<ProcServiceBanner> {
               ),
               if (_busy || starting)
                 const ActivityIndicator(size: 16)
-              else if (!ready &&
-                  enabled &&
+              else if (enabled &&
                   snapshot.component != 'ruleModeRequired' &&
                   snapshot.component != 'noApps')
                 FilledButton(

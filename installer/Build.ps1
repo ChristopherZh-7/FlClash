@@ -4,12 +4,14 @@ param(
  [Parameter(Mandatory)] [string] $PortableZip,
  [Parameter(Mandatory)] [string] $AppSo,
  [Parameter(Mandatory)] [string] $CoreExe,
+ [Parameter(Mandatory)] [string] $RouterDll,
  [Parameter(Mandatory)] [string] $Destination
 )
 $ErrorActionPreference='Stop'
 $archive=(Resolve-Path -LiteralPath $PortableZip).Path
 $aot=(Resolve-Path -LiteralPath $AppSo).Path
 $core=(Resolve-Path -LiteralPath $CoreExe).Path
+$router=(Resolve-Path -LiteralPath $RouterDll).Path
 $output=(Resolve-Path -LiteralPath $Destination).Path
 $build=Join-Path $PSScriptRoot ("build-"+[Guid]::NewGuid().ToString("N").Substring(0,8))
 $null=New-Item -ItemType Directory -Path $build
@@ -23,14 +25,19 @@ if($items.Count -ne 64 -or ($items | Where-Object Name -Match 'preferences|^conf
 $bytes=[IO.File]::ReadAllBytes($aot)
 if([BitConverter]::ToUInt16($bytes,18) -ne 183 -or !([Text.Encoding]::ASCII.GetString($bytes).Contains('ProxiFyre.exe'))){throw 'Incorrect app.so'}
 Copy-Item -LiteralPath $aot -Destination "$root/data/app.so" -Force
-$pe=[IO.BinaryReader]::new([IO.File]::OpenRead($core))
+if ([Reflection.AssemblyName]::GetAssemblyName($router).FullName -ne 'socksify, Version=2.11.0.0, Culture=neutral, PublicKeyToken=null'){throw 'Incorrect router assembly'}
+foreach ($binary in $router,$core) {
+$pe=[IO.BinaryReader]::new([IO.File]::OpenRead($binary))
 try {
  if($pe.ReadUInt16() -ne 0x5a4d){throw 'Missing MZ header'}
  $pe.BaseStream.Position=0x3c
  $pos=$pe.ReadInt32()
  $pe.BaseStream.Position=$pos
- if($pe.ReadUInt32() -ne 0x4550 -or $pe.ReadUInt16() -ne 0xaa64){throw 'The core must be Windows ARM64'}
+ if($pe.ReadUInt32() -ne 0x4550 -or $pe.ReadUInt16() -ne 0xaa64){throw 'Both native binaries must be Windows ARM64'}
 }finally{$pe.Dispose()}
+}
+Copy-Item -LiteralPath $router -Destination "$root/AppRouter/socksify.dll" -Force
+if((Get-FileHash "$root/AppRouter/socksify.dll").Hash -ne (Get-FileHash $router).Hash){throw 'Unexpected router payload'}
 Copy-Item -LiteralPath $core -Destination "$root/FlClashCore.exe" -Force
 if((Get-FileHash "$root/FlClashCore.exe").Hash -ne (Get-FileHash $core).Hash){throw 'Unexpected core payload'}
 Get-Content "$PSScriptRoot/Readme.txt" -Raw | Set-Content "$root/使用说明.txt" -Encoding utf8BOM
@@ -46,16 +53,16 @@ $icon="$root\data\flutter_assets\assets\images\icon.ico"
 $common=@('/nologo','/target:winexe','/platform:anycpu','/optimize+','/codepage:65001','/r:Microsoft.CSharp.dll',"/win32manifest:$PSScriptRoot\setup.manifest","/win32icon:$icon")
 $names=@($items|ForEach-Object {[IO.Path]::GetRelativePath($root,$_.FullName)}|Sort-Object)
 $names | Where-Object { !$_.StartsWith('Setup\') } | Set-Content "$build\files.txt" -Encoding utf8
-$portablePath=Join-Path $build "$prefix-v4.zip"
+$portablePath=Join-Path $build "$prefix-v5.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($root,$portablePath,[IO.Compression.CompressionLevel]::Fastest,$true)
 & $cc @common "/out:$root\Uninstall.exe" "/resource:$build\files.txt,Files" "$PSScriptRoot\Shared.cs" "$PSScriptRoot\Remove.cs"
 if($LASTEXITCODE -ne 0){throw 'Uninstaller compilation failed'}
 @($names+'Uninstall.exe') | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $root $_)).Hash+' '+$_ } | Set-Content "$build\hashes.txt" -Encoding utf8
 [IO.Compression.ZipFile]::CreateFromDirectory($root,"$build\bundle.zip",[IO.Compression.CompressionLevel]::Fastest,$false)
-$fileName="$prefix-v4-Setup.exe"
+$fileName="$prefix-v5-Setup.exe"
 & $cc @common "/out:$build\$fileName" "/resource:$build\bundle.zip,Bundle" "/resource:$build\hashes.txt,Hashes" /r:System.IO.Compression.dll /r:System.ServiceProcess.dll "$PSScriptRoot\Shared.cs" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\Bundle.cs"
 if($LASTEXITCODE -ne 0){throw 'Setup compilation failed'}
 Copy-Item -LiteralPath "$build\$fileName" -Destination $output -Force
 Copy-Item -LiteralPath $portablePath -Destination $output -Force
 "Build folder: $build"
-Get-FileHash (Join-Path $output $fileName),(Join-Path $output "$prefix-v4.zip") | Format-Table Hash,Path
+Get-FileHash (Join-Path $output $fileName),(Join-Path $output "$prefix-v5.zip") | Format-Table Hash,Path

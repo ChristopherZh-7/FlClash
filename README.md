@@ -116,7 +116,7 @@ On x64, process routing runs via the `FlClashProcSvc` Windows service built on [
 
 ## Build from Source
 
-For Windows ARM64 v4, see the [installer build and validation guide](installer/BUILD.md) and [apps-only routing instructions](ARM64.txt).
+For Windows ARM64 v5, see the [installer build and validation guide](installer/BUILD.md) and [apps-only routing instructions](ARM64.txt).
 
 Prerequisites on Windows x64:
 - [Flutter](https://docs.flutter.dev/get-started/install) 3.50+

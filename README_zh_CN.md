@@ -115,7 +115,7 @@ Get-FileHash .\FlClash-v0.3-windows-x64-setup.exe, .\FlClash-v0.3-windows-arm64-
 
 ## 从源码构建
 
-Windows ARM64 v4 版请参阅[安装包构建与验证指南](installer/BUILD.md)及[仅应用分流使用说明](ARM64.txt)。
+Windows ARM64 v5 版请参阅[安装包构建与验证指南](installer/BUILD.md)及[仅应用分流使用说明](ARM64.txt)。
 
 Windows x64 构建环境依赖：
 - [Flutter](https://docs.flutter.dev/get-started/install) 3.50+

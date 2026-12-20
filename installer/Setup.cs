@@ -34,7 +34,7 @@ internal sealed class Wizard:Form {
         ClientSize=new Size(584,438);BackColor=Color.White;
         var icon=new PictureBox{Location=new Point(29,28),Size=new Size(50,50),Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom};Controls.Add(icon);
         Line("FlClash Apps",95,16,455,45,18,ink,true);
-        Line("Windows 11 ARM64   /   0.3.3.4",97,58,420,23,9,sub,false);
+        Line("Windows 11 ARM64   /   0.3.3.5",97,58,420,23,9,sub,false);
         Line(T("安装到当前用户的开始菜单","Install for the current Windows user"),30,101,526,30,11,ink,true);
         Line(@"%LOCALAPPDATA%\Programs\FlClash-Apps-ARM64",30,130,532,25,9,sub,false);
         Line("Microsoft Visual C++ ARM64",30,167,322,28,10,ink,false);

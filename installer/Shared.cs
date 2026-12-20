@@ -12,12 +12,12 @@ using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("FlClash Apps for Windows ARM64")]
 [assembly: AssemblyProduct("FlClash Apps ARM64")]
-[assembly: AssemblyVersion("0.3.3.4")]
-[assembly: AssemblyFileVersion("0.3.3.4")]
+[assembly: AssemblyVersion("0.3.3.5")]
+[assembly: AssemblyFileVersion("0.3.3.5")]
 
 internal static class App {
     internal const string Name = "FlClash Apps ARM64";
-    internal const string Release = "0.3.3.4";
+    internal const string Release = "0.3.3.5";
     internal const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FlClash.Apps.ARM64";
     internal static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "FlClash-Apps-ARM64");
     internal static readonly string Exe = Path.Combine(Root, "FlClash.exe");

@@ -1,6 +1,6 @@
 # FlClash Apps ARM64 installer
 
-This release is a per-user application with two machine-wide shared prerequisites. The installer and uninstaller target the Windows 11 ARM64 .NET Framework 4.8.1 compiler. Use PowerShell 7. Keep a clean copy of the portable ZIP as a build input. The packaged launcher, shared libraries, assets, and third-party programs are reused. Both the native core and the Dart AOT application are replaced at build time.
+This release is a per-user application with two machine-wide shared prerequisites. The installer and uninstaller target the Windows 11 ARM64 .NET Framework 4.8.1 compiler. Use PowerShell 7. Keep a clean copy of the portable ZIP as a build input. The packaged launcher, shared libraries, assets, and third-party programs are reused. The build replaces the native core, ARM64 `socksify.dll` and Dart AOT application. Follow the [WebView2 router build instructions](../third_party/ProxiFyre-WebView2/BUILD.md) and place the rebuilt `socksify.dll` in `dist/` before packaging.
 
 ## Build
 
@@ -21,7 +21,7 @@ try {
   go build -overlay=_overlays/windows-arm64/overlay.json -mod=readonly -buildvcs=false -trimpath -tags=with_gvisor '-ldflags=-w -s -X github.com/metacubex/mihomo/constant.Version=v1.19.34' -o ../dist/FlClashCore.exe ./cmd/core
   if ($LASTEXITCODE) { throw 'Core build failed' }
 } finally { Pop-Location }
-./installer/Build.ps1 -PortableZip ./FlClash-Apps-ARM64-v4.zip -CoreExe ./dist/FlClashCore.exe -AppSo ./build/windows/arm64/runner/Release/data/app.so -Destination ./dist
+./installer/Build.ps1 -PortableZip ./FlClash-Apps-ARM64-v5.zip -CoreExe ./dist/FlClashCore.exe -RouterDll ./dist/socksify.dll -AppSo ./build/windows/arm64/runner/Release/data/app.so -Destination ./dist
 ```
 
 The script verifies both prerequisite hashes and Authenticode signatures, builds an uninstaller with a fixed file list, and embeds the app files, vendor packages and file hashes in one installer. Setup is unsigned. The embedded hashes detect corruption. They do not authenticate the outer executable. Sign that executable with your own certificate when publishing.
@@ -32,7 +32,7 @@ Run the setup executable with /verify to check the OS and embedded files without
 
 ```powershell
 & "$env:windir\Microsoft.NET\FrameworkArm64\v4.0.30319\csc.exe" /nologo /target:exe /platform:anycpu /codepage:65001 /win32manifest:setup.manifest /out:Check.exe Check.cs
-./Check.exe ../dist/FlClash-Apps-ARM64-v4-Setup.exe
+./Check.exe ../dist/FlClash-Apps-ARM64-v5-Setup.exe
 ```
 
 The harness reads actual component status and simulates prerequisite calls, including cancellation and restart. It writes a temporary deployment and tests rollback in a QA directory next to the supplied setup executable. It does not run the vendor packages, change the registry or create shortcuts. Test a real fresh install and uninstall on a separate Windows 11 ARM64 machine before public distribution.
